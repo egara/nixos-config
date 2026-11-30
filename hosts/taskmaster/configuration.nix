@@ -11,35 +11,35 @@
   ##############################################
 
   # Networking configuration
-  networking = {
-    # Hostname
-    hostName = "taskmaster";
-
-    # Static IP address (v4)
-    interfaces = {
-      enp0s31f6 = {
-        useDHCP = false;
-        ipv4 = {
-          addresses = [
-            {
-              address = "10.18.8.82";
-              prefixLength = 24;
-            }
-          ];
-        };
-      };
-    };
-
-    # Gateway
-    defaultGateway = "10.18.8.1";
-    # DNS
-    # NOTE: .145 and .171 are unreachable from this network,
-    # .133/.132 are the ones handed out by the campus DHCP
-    nameservers = [
-      "193.146.97.133"
-      "193.146.97.132"
-    ];
-  };
+  #   networking = {
+  #     # Hostname
+  #     hostName = "taskmaster";
+  #
+  #     # Static IP address (v4)
+  #     interfaces = {
+  #       enp0s31f6 = {
+  #         useDHCP = false;
+  #         ipv4 = {
+  #           addresses = [
+  #             {
+  #               address = "10.18.8.82";
+  #               prefixLength = 24;
+  #             }
+  #           ];
+  #         };
+  #       };
+  #     };
+  #
+  #     # Gateway
+  #     defaultGateway = "10.18.8.1";
+  #     # DNS
+  #     # NOTE: .145 and .171 are unreachable from this network,
+  #     # .133/.132 are the ones handed out by the campus DHCP
+  #     nameservers = [
+  #       "193.146.97.133"
+  #       "193.146.97.132"
+  #     ];
+  #   };
 
   # Global power management for laptops
   powerManagement.enable = true;
