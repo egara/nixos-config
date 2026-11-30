@@ -1,4 +1,8 @@
-{ disks ? [ "/dev/nvme0n1" ], ... }: {
+{
+  disks ? [ "/dev/nvme0n1" ],
+  ...
+}:
+{
   disko.devices = {
     disk = {
       disk1 = {
@@ -25,12 +29,18 @@
                 # unless their parent is mounted
                 subvolumes = {
                   "@" = {
-                    mountOptions = [ "compress=zstd" "noatime" ];
+                    mountOptions = [
+                      "compress=zstd"
+                      "noatime"
+                    ];
                     mountpoint = "/";
                   };
                   "@home" = {
                     mountpoint = "/home";
-                    mountOptions = [ "compress=zstd" "noatime" ];
+                    mountOptions = [
+                      "compress=zstd"
+                      "noatime"
+                    ];
                   };
                   "@snapshots" = {
                   };
