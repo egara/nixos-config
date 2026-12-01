@@ -1,18 +1,18 @@
 # Taskmaster
-profile office-taskmaster {
-  output "DP-2" enable mode 1920x1080@60 position 0,0 scale 1.000000
-  output "DP-1" enable mode 1920x1080@60 position 1920,0 scale 1.000000
-  output "AU Optronics 0xC48A Unknown" disable mode 1920x1080 position 1920,1080 scale 1
-}
+#profile office-taskmaster {
+#  output "DP-2" enable mode 1920x1080@60 position 0,0 scale 1.000000
+#  output "DP-1" enable mode 1920x1080@60 position 1920,0 scale 1.000000
+#  output "AU Optronics 0xC48A Unknown" disable mode 1920x1080 position 1920,1080 scale 1
+#}
 
 profile meeting-room-taskmaster {
   output "DP-2" enable mode 1920x1080@60 position 0,0 scale 1.15
   output "AU Optronics 0xC48A Unknown" enable mode 1920x1080@60.04 position 1600,0 scale 1.000000
 }
 
-profile undocked-taskmaster {
-  output "AU Optronics 0xC48A Unknown" enable mode 1920x1080 position 0,0 scale 1.000000
-}
+#profile undocked-taskmaster {
+#  output "AU Optronics 0xC48A Unknown" enable mode 1920x1080 position 0,0 scale 1.000000
+#}
 
 # Ironman
 profile home-ironman {
@@ -39,4 +39,9 @@ profile home-strange {
   # needed at all. In fact it has to be removed in order to work properly
   output "BOE 0x0BCA Unknown" disable
   output "Acer Technologies Acer P243W LAF040067221" enable mode 1920x1080 position 0,0 scale 0.833333
+}
+
+# Auto-generated default profile for nixos
+profile undocked-taskmaster {
+  output "Chimei Innolux Corporation 0x1675 0x0000FFA1" enable mode 1920x1200@60 position 0,0 scale 1.066667
 }
