@@ -5,6 +5,15 @@
 #  output "AU Optronics 0xC48A Unknown" disable mode 1920x1080 position 1920,1080 scale 1
 #}
 
+# New taskmaster laptop dock: the two HSG HP245HJB panels share the same description,
+# so they are addressed by connector name; declared before undocked-taskmaster because
+# kanshi applies the first matching profile
+profile office-taskmaster {
+  output "DP-2" enable mode 1920x1080@60 position 0,0 scale 1
+  output "HDMI-A-1" enable mode 1920x1080@60 position 1920,0 scale 1
+  output "Chimei Innolux Corporation 0x1675 0x0000FFA1" enable mode 1920x1200@60 position 1920,1080 scale 1
+}
+
 profile meeting-room-taskmaster {
   output "DP-2" enable mode 1920x1080@60 position 0,0 scale 1.15
   output "AU Optronics 0xC48A Unknown" enable mode 1920x1080@60.04 position 1600,0 scale 1.000000

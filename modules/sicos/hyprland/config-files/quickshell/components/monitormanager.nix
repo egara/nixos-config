@@ -45,6 +45,7 @@
 
             property bool kanshiEnabled: true
             property string activeProfile: ""
+            property bool renamingProfile: false
             property var monitorList: []
             property int selectedIndex: 0
             property int openDropdownIndex: -1
@@ -75,9 +76,16 @@
             Process {
                 id: monitorActionProc
                 running: false
+                property string errorText: ""
+                stderr: StdioCollector {
+                    // Surface backend failures (duplicate name, invalid characters...) in the UI
+                    onStreamFinished: monitorActionProc.errorText = text.trim()
+                }
                 onRunningChanged: {
-                    if (!running) {
-                        // Refresh status after executing toggle or mode change
+                    if (running) {
+                        monitorActionProc.errorText = "";
+                    } else {
+                        // Refresh status after executing toggle, mode change or rename
                         monitorStatusProc.running = true;
                     }
                 }
@@ -116,6 +124,25 @@
                 var scriptCmd = "if [ -f $HOME/Zero/nixos-config/home-manager/desktop/hyprland/scripts/sicos-monitors.py ]; then python3 $HOME/Zero/nixos-config/home-manager/desktop/hyprland/scripts/sicos-monitors.py --display-mode " + modeStr + "; elif [ -f $HOME/.config/sicos/scripts/sicos-monitors.py ]; then python3 $HOME/.config/sicos/scripts/sicos-monitors.py --display-mode " + modeStr + "; else python3 $HOME/Zero/nixos-config/modules/sicos/hyprland/scripts/sicos-monitors.py --display-mode " + modeStr + "; fi";
                 monitorActionProc.command = ["sh", "-c", scriptCmd];
                 monitorActionProc.running = true;
+            }
+
+            function renameProfile(newName) {
+                // Unchanged or empty names are ignored, the editor just collapses
+                if (!newName || !monitorWindow.activeProfile || newName === monitorWindow.activeProfile) return;
+                var scriptCmd = "if [ -f $HOME/Zero/nixos-config/home-manager/desktop/hyprland/scripts/sicos-monitors.py ]; then python3 $HOME/Zero/nixos-config/home-manager/desktop/hyprland/scripts/sicos-monitors.py --rename-profile '" + monitorWindow.activeProfile + "' '" + newName + "'; elif [ -f $HOME/.config/sicos/scripts/sicos-monitors.py ]; then python3 $HOME/.config/sicos/scripts/sicos-monitors.py --rename-profile '" + monitorWindow.activeProfile + "' '" + newName + "'; else python3 $HOME/Zero/nixos-config/modules/sicos/hyprland/scripts/sicos-monitors.py --rename-profile '" + monitorWindow.activeProfile + "' '" + newName + "'; fi";
+                monitorActionProc.command = ["sh", "-c", scriptCmd];
+                monitorActionProc.running = true;
+            }
+
+            function submitRename() {
+                var newName = profileRenameField.text.trim();
+                renamingProfile = false;
+                renameProfile(newName);
+            }
+
+            function cancelRename() {
+                renamingProfile = false;
+                focusScope.forceActiveFocus();
             }
 
             function moveSelection(delta) {
@@ -179,6 +206,7 @@
                             Text {
                                 id: profileText
                                 anchors.verticalCenter: parent.verticalCenter
+                                visible: !monitorWindow.renamingProfile
                                 text: {
                                     if (!monitorWindow.kanshiEnabled) return "Kanshi profile: Disabled";
                                     if (monitorWindow.activeProfile !== "") return "Kanshi profile: " + monitorWindow.activeProfile;
@@ -189,6 +217,122 @@
                                 font.pixelSize: 15
                                 font.bold: true
                             }
+
+                            // Edit trigger: only meaningful when kanshi is running with a matched profile
+                            Text {
+                                id: renameButton
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: monitorWindow.kanshiEnabled && monitorWindow.activeProfile !== "" && !monitorWindow.renamingProfile
+                                text: "󰏫"
+                                color: renameMouse.containsMouse ? "#${c.base0B}" : "#${c.base04}"
+                                font.family: "${fontName}"
+                                font.pixelSize: 15
+
+                                Behavior on color { ColorAnimation { duration: 150 } }
+
+                                MouseArea {
+                                    id: renameMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        monitorWindow.renamingProfile = true;
+                                        profileRenameField.text = monitorWindow.activeProfile;
+                                        profileRenameField.selectAll();
+                                        profileRenameField.forceActiveFocus();
+                                    }
+                                }
+                            }
+
+                            // Inline editor: the backend renames the profile live and
+                            // the status refresh updates the label on completion
+                            Rectangle {
+                                id: profileRenameBox
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: monitorWindow.renamingProfile
+                                width: 280
+                                height: 30
+                                radius: 8
+                                color: "#22${c.base01}"
+                                border.color: "#${c.base0D}"
+                                border.width: 1
+
+                                TextInput {
+                                    id: profileRenameField
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    clip: true
+                                    selectByMouse: true
+                                    color: "#${c.base0D}"
+                                    font.family: "${fontName}"
+                                    font.pixelSize: 14
+                                    font.bold: true
+                                    // Kept in sync with the backend validation in rename_kanshi_profile
+                                    validator: RegularExpressionValidator { regularExpression: /[A-Za-z0-9_-]{1,64}/ }
+
+                                    Keys.onReturnPressed: event => {
+                                        monitorWindow.submitRename();
+                                        event.accepted = true;
+                                    }
+                                    Keys.onEscapePressed: event => {
+                                        monitorWindow.cancelRename();
+                                        event.accepted = true;
+                                    }
+                                }
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: monitorWindow.renamingProfile
+                                text: "󰄬"
+                                color: confirmMouse.containsMouse ? "#${c.base0B}" : "#${c.base04}"
+                                font.family: "${fontName}"
+                                font.pixelSize: 16
+
+                                Behavior on color { ColorAnimation { duration: 150 } }
+
+                                MouseArea {
+                                    id: confirmMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: monitorWindow.submitRename()
+                                }
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: monitorWindow.renamingProfile
+                                text: "󰅁"
+                                color: cancelMouse.containsMouse ? "#${c.base08}" : "#${c.base04}"
+                                font.family: "${fontName}"
+                                font.pixelSize: 16
+
+                                Behavior on color { ColorAnimation { duration: 150 } }
+
+                                MouseArea {
+                                    id: cancelMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: monitorWindow.cancelRename()
+                                }
+                            }
+                        }
+
+                        // Backend error feedback (rename failures, invalid names...)
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            visible: monitorActionProc.errorText !== ""
+                            text: monitorActionProc.errorText
+                            color: "#${c.base08}"
+                            font.family: "${fontName}"
+                            font.pixelSize: 11
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.Wrap
+                            width: Math.min(480, implicitWidth)
                         }
                     }
 
@@ -1135,6 +1279,8 @@
                     focusTimer.start();
                 } else {
                     monitorWindow.openDropdownIndex = -1;
+                    // Drop any pending edit so the next open starts in read mode
+                    monitorWindow.renamingProfile = false;
                 }
             }
 

@@ -179,18 +179,111 @@ def match_criteria(criteria, mon):
     return False
 
 
-def get_monitor_criteria(m):
+def get_monitor_criteria(m, monitors=None):
     """Determine best Kanshi output criteria string for a monitor."""
     desc = m.get("description", "").strip()
-    if desc:
-        if desc.startswith("BOE ") and not desc.endswith("Unknown"):
-            return desc + " Unknown"
-        return desc
-    return m.get("name") or "unknown"
+    if not desc:
+        return m.get("name") or "unknown"
+    # Identical panels share the same description, so a description criteria cannot tell
+    # them apart and the connector name (DP-1, HDMI-A-1...) must be used instead
+    if monitors is not None:
+        same_desc = [o for o in monitors if o.get("description", "").strip() == desc]
+        if len(same_desc) > 1:
+            return m.get("name") or desc
+    if desc.startswith("BOE ") and not desc.endswith("Unknown"):
+        return desc + " Unknown"
+    return desc
+
+
+def upsert_profile_block(path, profile_name, block_str, monitors=None):
+    """Append a profile block to a Kanshi config file, replacing in place an existing block with the same name."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    except Exception:
+        return False
+
+    start = None
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        parts = stripped.split()
+        if len(parts) >= 2 and parts[0] == "profile" and parts[1] == profile_name and stripped.endswith("{"):
+            start = i
+            break
+
+    if start is not None:
+        # The auto-generated profile belongs to this script, so refreshing its block in place is safe
+        end = None
+        for j in range(start + 1, len(lines)):
+            if lines[j].strip() == "}":
+                end = j
+                break
+        if end is None:
+            return False
+        # Consume the auto-generation comment above the block to avoid duplicating it
+        while start > 0 and lines[start - 1].strip().startswith("# Auto-generated"):
+            start -= 1
+        lines[start:end + 1] = block_str.splitlines(keepends=True)
+    else:
+        # Kanshi applies the first profile whose outputs all match the connected heads, so
+        # the block must be declared before any subset profile (e.g. a single-screen one)
+        # that would otherwise shadow it
+        insert_at = len(lines)
+        if monitors:
+            insert_at = find_profile_insert_index(lines, monitors)
+        lines = lines[:insert_at] + [block_str] + lines[insert_at:]
+
+    try:
+        path.write_text("".join(lines), encoding="utf-8")
+        return True
+    except Exception:
+        return False
+
+
+def find_profile_insert_index(lines, monitors):
+    """Find the line index where a new profile block must be inserted to not be shadowed.
+
+    Kanshi applies the first profile in file order whose outputs all match the connected
+    heads. A profile whose outputs all match the current layout (a subset of it) would be
+    picked first, so the new block must be inserted before the first such profile.
+    """
+    block_start = None
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if block_start is None:
+            if stripped.startswith("profile ") and stripped.endswith("{"):
+                block_start = i
+        elif stripped == "}":
+            if profile_block_shadows(lines, block_start, i, monitors):
+                return block_start
+            block_start = None
+    return len(lines)
+
+
+def profile_block_shadows(lines, start, end, monitors):
+    """Check whether every output line of a profile block matches a currently connected monitor."""
+    has_output = False
+    for line in lines[start + 1: end]:
+        stripped = line.strip()
+        if not stripped.startswith("output "):
+            continue
+        has_output = True
+        rest = stripped[7:].strip()
+        if rest.startswith('"'):
+            end_idx = rest.find('"', 1)
+            criteria = rest[1:end_idx] if end_idx != -1 else None
+        elif rest.startswith("'"):
+            end_idx = rest.find("'", 1)
+            criteria = rest[1:end_idx] if end_idx != -1 else None
+        else:
+            parts = rest.split(None, 1)
+            criteria = parts[0]
+        if not any(match_criteria(criteria, m) for m in monitors):
+            return False
+    return has_output
 
 
 def ensure_default_kanshi_profile(monitors):
-    """Create and append a default Kanshi profile for the current host if no profiles exist or match."""
+    """Create (or refresh) the auto-generated Kanshi profile capturing the current layout."""
     sync_local_kanshi_config()
     hostname = socket.gethostname().lower()
     profile_name = f"default-{hostname}"
@@ -198,7 +291,7 @@ def ensure_default_kanshi_profile(monitors):
     # Generate profile block
     lines = [f"\n# Auto-generated default profile for {hostname}\n", f"profile {profile_name} {{\n"]
     for m in monitors:
-        crit = get_monitor_criteria(m)
+        crit = get_monitor_criteria(m, monitors)
         is_disabled = m.get("disabled", False)
         if is_disabled:
             lines.append(f'  output "{crit}" disable\n')
@@ -213,77 +306,77 @@ def ensure_default_kanshi_profile(monitors):
     lines.append("}\n")
     block_str = "".join(lines)
 
-    # Append to all accessible Kanshi config files
-    created = False
+    # Upsert into all accessible Kanshi config files
+    written = set()
     for p in [KANSHI_REPO_CONFIG, KANSHI_LOCAL_CONFIG, KANSHI_MODULE_CONFIG]:
-        if p.exists() and os.access(p, os.W_OK):
-            try:
-                with open(p, "a", encoding="utf-8") as f:
-                    f.write(block_str)
-                created = True
-            except Exception:
-                pass
-        elif not p.exists():
-            try:
+        try:
+            resolved = str(p.resolve())
+        except Exception:
+            resolved = str(p)
+        # ~/.config/kanshi/config usually symlinks to the repo file: writing both paths
+        # would append the same profile block twice
+        if resolved in written:
+            continue
+        written.add(resolved)
+        try:
+            if p.exists() and os.access(p, os.W_OK):
+                upsert_profile_block(p, profile_name, block_str, monitors)
+            elif not p.exists():
                 p.parent.mkdir(parents=True, exist_ok=True)
-                with open(p, "w", encoding="utf-8") as f:
-                    f.write(block_str)
-                created = True
-            except Exception:
-                pass
+                p.write_text(block_str, encoding="utf-8")
+        except Exception:
+            pass
 
-    if created:
-        reload_kanshi()
-
+    reload_kanshi()
     return profile_name
 
 
-def get_or_create_active_profile(profiles, monitors):
-    """Get matching Kanshi profile or auto-generate a default profile if none exists."""
-    active = detect_active_profile(profiles, monitors)
-    if active:
-        return active, profiles
+def profile_covers_layout(prof, monitors):
+    """Check whether a profile declares output rules for exactly the connected monitors.
 
-    # No matching profile found, auto-create a default profile for this host
+    Status, mode, scale and positions may differ (they are edited in place when the layout
+    changes); the set of monitors is what identifies the profile for a layout.
+    """
+    outputs = prof["outputs"]
+    if not outputs:
+        return False
+
+    # 1:1 correspondence: every connected monitor must be matched by exactly one output
+    # line and every line must match at most one monitor, so identical panels described
+    # by a shared description criteria are rejected
+    for o in outputs:
+        matched_mons = [m for m in monitors if match_criteria(o["criteria"], m)]
+        if len(matched_mons) > 1:
+            return False
+
+    for m in monitors:
+        matched_outputs = [o for o in outputs if match_criteria(o["criteria"], m)]
+        if len(matched_outputs) != 1:
+            return False
+
+    # Enabled outputs referencing absent monitors mean the profile expects other hardware
+    for o in outputs:
+        if o["status"] == "enable" and not any(match_criteria(o["criteria"], m) for m in monitors):
+            return False
+
+    return True
+
+
+def get_or_create_active_profile(profiles, monitors):
+    """Get the profile covering the current layout, or persist the layout as a new profile."""
+    # Only a profile covering every connected monitor may be edited in place; looser
+    # matches would pollute profiles belonging to other layouts (e.g. the undocked one)
+    covering = [p for p in profiles.values() if profile_covers_layout(p, monitors)]
+    if covering:
+        # Kanshi picks the first matching profile, so keep the file order here too
+        host_matched = [p for p in covering if p["matches_host"]]
+        chosen = (host_matched or covering)[0]
+        return chosen["name"], profiles
+
+    # No existing profile represents this layout, so persist it as a new profile
     new_profile_name = ensure_default_kanshi_profile(monitors)
     updated_profiles = parse_kanshi_profiles()
     return new_profile_name, updated_profiles
-
-
-def detect_active_profile(profiles, monitors):
-    """Determine which Kanshi profile matches the current system state."""
-    hostname = socket.gethostname().lower()
-    host_profiles = [p for p in profiles.values() if p["matches_host"]]
-    if not host_profiles:
-        host_profiles = list(profiles.values())
-
-    best_profile = None
-    best_score = -1
-
-    for prof in host_profiles:
-        score = 0
-        outputs = prof["outputs"]
-
-        for out in outputs:
-            matched_mon = next((m for m in monitors if match_criteria(out["criteria"], m)), None)
-            if matched_mon:
-                is_disabled = matched_mon.get("disabled", False)
-                mon_status = "disable" if is_disabled else "enable"
-
-                if out["status"] == mon_status:
-                    score += 2
-                else:
-                    score += 1
-            else:
-                # If profile specifies a monitor that is not connected at all
-                if out["status"] == "enable":
-                    score -= 3
-
-        if score > best_score:
-            best_score = score
-            best_profile = prof["name"]
-
-    return best_profile
 
 
 def reload_kanshi():
@@ -318,13 +411,18 @@ def reload_kanshi():
 
 def get_status():
     """Generate comprehensive JSON status for QuickShell."""
+    # The symlink may have been restored to the read-only Nix store by a rebuild,
+    # so make sure kanshi reads the repo config before inspecting anything
+    sync_local_kanshi_config()
     kanshi_info = is_kanshi_available()
     monitors_raw = get_hyprland_monitors()
     profiles = parse_kanshi_profiles() if kanshi_info["enabled"] else {}
-    if kanshi_info["enabled"] and not profiles:
+    if kanshi_info["enabled"]:
+        # Same detection as the persistence path, so the UI shows the profile that is
+        # really going to be edited and unknown layouts get persisted on inspection
         active_profile, profiles = get_or_create_active_profile(profiles, monitors_raw)
     else:
-        active_profile = detect_active_profile(profiles, monitors_raw) if profiles else ""
+        active_profile = ""
 
     host_profiles_list = [p["name"] for p in profiles.values() if p["matches_host"]]
     if not host_profiles_list and profiles:
@@ -469,6 +567,79 @@ def layouts_overlap(monitors):
             if ax < bx + bw and bx < ax + aw and ay < by + bh and by < ay + ah:
                 return True
     return False
+
+
+def rename_kanshi_profile(old_name, new_name):
+    """Rename a Kanshi profile in every writable config file and reload the daemon.
+
+    Kanshi itself matches profiles by output criteria, so renaming is a safe live
+    operation that never changes the applied layout.
+    """
+    sync_local_kanshi_config()
+    old_name = old_name.strip()
+    new_name = new_name.strip()
+
+    if not new_name or not re.fullmatch(r'[A-Za-z0-9_-]+', new_name):
+        sys.stderr.write("Error: Invalid profile name. Use only letters, digits, dashes or underscores.\n")
+        sys.exit(1)
+
+    profiles = parse_kanshi_profiles()
+    if new_name == old_name:
+        print(f"Profile '{old_name}' name unchanged.")
+        return
+    if old_name not in profiles:
+        sys.stderr.write(f"Error: Profile '{old_name}' not found.\n")
+        sys.exit(1)
+    if new_name in profiles:
+        sys.stderr.write(f"Error: Profile '{new_name}' already exists.\n")
+        sys.exit(1)
+
+    renamed = False
+    written = set()
+    for p in [KANSHI_REPO_CONFIG, KANSHI_LOCAL_CONFIG, KANSHI_MODULE_CONFIG]:
+        try:
+            resolved = str(p.resolve())
+        except Exception:
+            resolved = str(p)
+        # ~/.config/kanshi/config usually symlinks to the repo file: writing both paths
+        # would rename the same profile twice
+        if resolved in written:
+            continue
+        written.add(resolved)
+
+        if not p.exists() or not os.access(p, os.W_OK):
+            continue
+
+        try:
+            lines = p.read_text(encoding="utf-8").splitlines(keepends=True)
+        except Exception:
+            continue
+
+        changed = False
+        for i, line in enumerate(lines):
+            stripped = line.strip()
+            # Commented profiles keep their name: they are disabled history the user
+            # may re-enable later and must not be silently renamed
+            if stripped.startswith("#"):
+                continue
+            parts = stripped.split()
+            if len(parts) >= 2 and parts[0] == "profile" and parts[1] == old_name and stripped.endswith("{"):
+                lines[i] = line.replace(f"profile {old_name}", f"profile {new_name}", 1)
+                changed = True
+
+        if changed:
+            try:
+                p.write_text("".join(lines), encoding="utf-8")
+                renamed = True
+            except Exception:
+                pass
+
+    if not renamed:
+        sys.stderr.write(f"Error: Could not rename profile '{old_name}'.\n")
+        sys.exit(1)
+
+    reload_kanshi()
+    print(f"Profile '{old_name}' renamed to '{new_name}' successfully.")
 
 
 def update_kanshi_output_status(config_path, active_profile, monitor_name, new_status, new_pos_str=None, new_mode_str=None, new_scale_val=None):
@@ -965,7 +1136,7 @@ def set_monitor_mode(monitor_name, target_mode):
 
 def main():
     if len(sys.argv) < 2 or sys.argv[1] in ["-h", "--help"]:
-        print("Usage: sicos-monitors.py {--status|--toggle <MONITOR_NAME>|--set <MONITOR_NAME> <enable|disable>|--mode <MONITOR_NAME> <MODE>|--position <MONITOR_NAME> <X> <Y>|--layout <LAYOUT_STRING>|--display-mode <clone|extend>}")
+        print("Usage: sicos-monitors.py {--status|--toggle <MONITOR_NAME>|--set <MONITOR_NAME> <enable|disable>|--mode <MONITOR_NAME> <MODE>|--position <MONITOR_NAME> <X> <Y>|--layout <LAYOUT_STRING>|--display-mode <clone|extend>|--rename-profile <OLD_PROFILE_NAME> <NEW_PROFILE_NAME>}")
         sys.exit(0)
 
     cmd = sys.argv[1]
@@ -1001,6 +1172,11 @@ def main():
             sys.stderr.write("Usage: sicos-monitors.py --display-mode <clone|extend>\n")
             sys.exit(1)
         set_display_mode(sys.argv[2])
+    elif cmd == "--rename-profile":
+        if len(sys.argv) < 4:
+            sys.stderr.write("Usage: sicos-monitors.py --rename-profile <OLD_PROFILE_NAME> <NEW_PROFILE_NAME>\n")
+            sys.exit(1)
+        rename_kanshi_profile(sys.argv[2], sys.argv[3])
     else:
         sys.stderr.write(f"Unknown command: {cmd}\n")
         sys.exit(1)

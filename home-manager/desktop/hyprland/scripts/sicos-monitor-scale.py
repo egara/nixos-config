@@ -127,9 +127,61 @@ def extract_criteria(line):
     return None
 
 
-def check_match(line, mon_name, mon_desc, mon_make, mon_model):
-    """Check if a Kanshi output line corresponds to the given monitor attributes."""
-    criteria = extract_criteria(line)
+def get_kanshi_config_file():
+    """Get the active readable Kanshi config file."""
+    for p in [KANSHI_REPO_CONFIG, KANSHI_LOCAL_CONFIG, KANSHI_MODULE_CONFIG]:
+        if p.exists() and os.access(p, os.R_OK):
+            return p
+    return None
+
+
+def get_all_monitors():
+    """Fetch all monitors via hyprctl JSON output, including disabled but connected ones."""
+    try:
+        res = subprocess.run(["hyprctl", "monitors", "all", "-j"], capture_output=True, text=True, check=True)
+        return json.loads(res.stdout)
+    except Exception:
+        return get_monitors()
+
+
+def parse_kanshi_profiles(cfg_file):
+    """Parse profiles from a Kanshi config file, keeping declaration order."""
+    profiles = {}
+    current_profile = None
+
+    try:
+        with open(cfg_file, "r", encoding="utf-8") as f:
+            for line in f:
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+
+                if stripped.startswith("profile ") and stripped.endswith("{"):
+                    prof_name = stripped.split()[1]
+                    current_profile = prof_name
+                    profiles[current_profile] = {
+                        "name": prof_name,
+                        "outputs": []
+                    }
+                elif stripped == "}":
+                    current_profile = None
+                elif current_profile and stripped.startswith("output "):
+                    criteria = extract_criteria(stripped)
+                    if criteria is None:
+                        continue
+                    status = "enable" if "enable" in stripped.split() else ("disable" if "disable" in stripped.split() else "enable")
+                    profiles[current_profile]["outputs"].append({
+                        "criteria": criteria,
+                        "status": status
+                    })
+    except Exception as e:
+        sys.stderr.write(f"Warning: Could not parse Kanshi profiles: {e}\n")
+
+    return profiles
+
+
+def criteria_matches(criteria, mon_name, mon_desc, mon_make, mon_model):
+    """Check if a Kanshi output criteria string corresponds to the given monitor attributes."""
     if not criteria:
         return False
 
@@ -152,8 +204,75 @@ def check_match(line, mon_name, mon_desc, mon_make, mon_model):
     return False
 
 
-def update_kanshi_config(config_path, monitor_name, new_scale):
-    """Update scale value in the target Kanshi configuration file on disk."""
+def check_match(line, mon_name, mon_desc, mon_make, mon_model):
+    """Check if a Kanshi output line corresponds to the given monitor attributes."""
+    criteria = extract_criteria(line)
+    if not criteria:
+        return False
+
+    return criteria_matches(criteria, mon_name, mon_desc, mon_make, mon_model)
+
+
+def profile_covers_layout(prof, monitors):
+    """Check whether a profile declares output rules for exactly the connected monitors.
+
+    Two identical panels sharing a description make a description criteria ambiguous,
+    so a covering profile must match every monitor exactly once.
+    """
+    outputs = prof["outputs"]
+    if not outputs:
+        return False
+
+    for o in outputs:
+        matched_mons = [
+            m for m in monitors
+            if criteria_matches(o["criteria"], m.get("name"), m.get("description", ""), m.get("make", ""), m.get("model", ""))
+        ]
+        if len(matched_mons) > 1:
+            return False
+
+    for m in monitors:
+        matched_outputs = [
+            o for o in outputs
+            if criteria_matches(o["criteria"], m.get("name"), m.get("description", ""), m.get("make", ""), m.get("model", ""))
+        ]
+        if len(matched_outputs) != 1:
+            return False
+
+    # Enabled outputs referencing absent monitors mean the profile expects other hardware
+    for o in outputs:
+        if o["status"] == "enable" and not any(
+            criteria_matches(o["criteria"], m.get("name"), m.get("description", ""), m.get("make", ""), m.get("model", ""))
+            for m in monitors
+        ):
+            return False
+
+    return True
+
+
+def find_covering_profile_names():
+    """Find Kanshi profiles covering exactly the set of currently connected monitors."""
+    cfg_file = get_kanshi_config_file()
+    if not cfg_file:
+        return []
+
+    profiles = parse_kanshi_profiles(cfg_file)
+    monitors = get_all_monitors()
+    if not monitors:
+        return []
+
+    covering = [name for name, prof in profiles.items() if profile_covers_layout(prof, monitors)]
+
+    # Prefer host specific profiles, mirroring sicos-monitors.py behaviour
+    hostname = socket.gethostname().lower()
+    host_matched = [name for name in covering if hostname in name.lower()]
+    return host_matched or covering
+
+
+def update_kanshi_config(config_path, monitor_name, new_scale, covering_profiles):
+    """Update scale value in the target Kanshi config file on disk, inside covering profiles only."""
+    if not covering_profiles:
+        return False
     if not config_path.exists() or not os.access(config_path, os.W_OK):
         return False
 
@@ -163,8 +282,6 @@ def update_kanshi_config(config_path, monitor_name, new_scale):
     mon_make = target_mon.get("make", "")
     mon_model = target_mon.get("model", "")
 
-    hostname = socket.gethostname().lower()
-
     try:
         with open(config_path, "r", encoding="utf-8") as f:
             lines = f.readlines()
@@ -173,17 +290,18 @@ def update_kanshi_config(config_path, monitor_name, new_scale):
 
     updated = False
     new_lines = []
-    in_matching_profile = False
+    in_target_profile = False
 
-    # Pass 1: Match within profile block corresponding to current hostname
+    # Only profiles covering the current layout are edited: falling back to any profile
+    # would persist the scale into profiles belonging to other layouts or machines
     for line in lines:
         stripped = line.strip()
         if stripped.startswith("profile "):
-            prof_name = stripped.split()[1].lower()
-            in_matching_profile = hostname in prof_name
+            prof_name = stripped.split()[1]
+            in_target_profile = prof_name in covering_profiles
         elif stripped == "}":
-            in_matching_profile = False
-        elif in_matching_profile and stripped.startswith("output "):
+            in_target_profile = False
+        elif in_target_profile and stripped.startswith("output "):
             if check_match(line, monitor_name, mon_desc, mon_make, mon_model):
                 if "scale " in line:
                     line = re.sub(r'(scale\s+)[0-9.]+', r'\g<1>' + f"{new_scale:.6f}".rstrip('0').rstrip('.'), line)
@@ -193,21 +311,6 @@ def update_kanshi_config(config_path, monitor_name, new_scale):
                     updated = True
 
         new_lines.append(line)
-
-    # Pass 2: Fallback to match in any profile block
-    if not updated:
-        new_lines = []
-        for line in lines:
-            stripped = line.strip()
-            if stripped.startswith("output "):
-                if check_match(line, monitor_name, mon_desc, mon_make, mon_model):
-                    if "scale " in line:
-                        line = re.sub(r'(scale\s+)[0-9.]+', r'\g<1>' + f"{new_scale:.6f}".rstrip('0').rstrip('.'), line)
-                        updated = True
-                    elif "enable" in line:
-                        line = line.rstrip('\n') + f" scale {new_scale:.6f}".rstrip('0').rstrip('.') + "\n"
-                        updated = True
-            new_lines.append(line)
 
     if updated:
         try:
@@ -254,9 +357,10 @@ def set_monitor_scale(monitor_name, requested_scale_str):
     valid_scale = get_closest_valid_scale(requested_scale, width, height)
 
     # 2. Update Kanshi configs on disk FIRST so Kanshi daemon does not revert to old disk scale
-    update_kanshi_config(KANSHI_REPO_CONFIG, monitor_name, valid_scale)
-    update_kanshi_config(KANSHI_MODULE_CONFIG, monitor_name, valid_scale)
-    update_kanshi_config(KANSHI_LOCAL_CONFIG, monitor_name, valid_scale)
+    covering_profiles = find_covering_profile_names()
+    update_kanshi_config(KANSHI_REPO_CONFIG, monitor_name, valid_scale, covering_profiles)
+    update_kanshi_config(KANSHI_MODULE_CONFIG, monitor_name, valid_scale, covering_profiles)
+    update_kanshi_config(KANSHI_LOCAL_CONFIG, monitor_name, valid_scale, covering_profiles)
 
     # 3. Apply live scale via Hyprland IPC
     apply_live_scale(monitor_name, valid_scale)
@@ -273,9 +377,9 @@ def set_monitor_scale(monitor_name, requested_scale_str):
 
     if actual_scale is not None and abs(actual_scale - valid_scale) > 0.0001:
         # Hyprland adjusted the scale further (e.g. rounding), persist actual estimated scale
-        update_kanshi_config(KANSHI_REPO_CONFIG, monitor_name, actual_scale)
-        update_kanshi_config(KANSHI_MODULE_CONFIG, monitor_name, actual_scale)
-        update_kanshi_config(KANSHI_LOCAL_CONFIG, monitor_name, actual_scale)
+        update_kanshi_config(KANSHI_REPO_CONFIG, monitor_name, actual_scale, covering_profiles)
+        update_kanshi_config(KANSHI_MODULE_CONFIG, monitor_name, actual_scale, covering_profiles)
+        update_kanshi_config(KANSHI_LOCAL_CONFIG, monitor_name, actual_scale, covering_profiles)
         reload_kanshi_if_running()
         persist_scale = actual_scale
     else:
