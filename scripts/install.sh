@@ -66,10 +66,13 @@ pushd "$HOME/Zero/nixos-config"
 # Creating mounting point for BTRFS full volume
 sudo mkdir -p /mnt/mnt/defvol
 
-sudo nixos-install --no-root-password --flake ".#$TARGET_PROFILE"
+sudo NIX_CONFIG="experimental-features = nix-command flakes" \
+  nixos-install --no-root-password --flake ".#$TARGET_PROFILE"
 
-# Rsync nix-config to the target install and set the remote origin to SSH.
-rsync -a --delete "$HOME/Zero/" "/mnt/home/$TARGET_USER/Zero/"
-pushd "/mnt/home/$TARGET_USER/Zero/nixos-config"
-git remote set-url origin git@github.com:egara/nixos-config.git
-popd
+# Copy nix-config to the target install and set the remote origin to SSH.
+TARGET_REPO="/mnt/home/$TARGET_USER/Zero/nixos-config"
+sudo rm -rf "$TARGET_REPO"
+sudo mkdir -p "$TARGET_REPO"
+sudo cp -a "$HOME/Zero/nixos-config/." "$TARGET_REPO/"
+sudo chown -R 1000:100 "/mnt/home/$TARGET_USER/Zero"
+git -C "$TARGET_REPO" remote set-url origin git@github.com:egara/nixos-config.git
