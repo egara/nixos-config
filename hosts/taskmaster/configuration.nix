@@ -17,7 +17,7 @@
   #
   #     # Static IP address (v4)
   #     interfaces = {
-  #       enp0s31f6 = {
+  #       enp195s0f0 = {
   #         useDHCP = false;
   #         ipv4 = {
   #           addresses = [
