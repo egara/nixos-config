@@ -83,15 +83,19 @@ in
     }
 
     function toggleAiDockerService(svcName) {
+      if (aiActionProc.running) return;
       let current = mainScope.aiDockerSelected ? mainScope.aiDockerSelected.slice() : [];
       let idx = current.indexOf(svcName);
-      if (idx >= 0) {
-        current.splice(idx, 1);
-      } else {
+      let willEnable = idx < 0;
+      if (willEnable) {
         current.push(svcName);
+      } else {
+        current.splice(idx, 1);
       }
       mainScope.aiDockerSelected = current;
-      mainScope.setAiConfig({ docker: { services: current } });
+      if (mainScope.aiDockerRunning) mainScope.aiBusy = true;
+      aiActionProc.command = ["${pythonBin}", "${aiCtlScript}", "docker-select", svcName, willEnable ? "on" : "off"];
+      aiActionProc.running = true;
     }
 
     function toggleAiMagicWorkspace() {

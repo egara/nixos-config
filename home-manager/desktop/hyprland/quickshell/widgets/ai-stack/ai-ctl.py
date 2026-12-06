@@ -385,6 +385,48 @@ def main() -> int:
         print(json.dumps(build_state(refresh_models=False)))
         return 0
 
+    if cmd == "docker-select":
+        if len(args) < 3:
+            return 1
+        svc = args[1]
+        enable = args[2] == "on"
+        cfg = load_config()
+        selected = list(cfg.get("docker", {}).get("services", []))
+        if enable and svc not in selected:
+            selected.append(svc)
+        elif not enable and svc in selected:
+            selected.remove(svc)
+        cfg.setdefault("docker", {})["services"] = selected
+        save_config(cfg)
+
+        # If Docker stack is already running, apply the change live
+        docker_dir = expand_path(cfg.get("dockerDir", DEFAULT_CONFIG["dockerDir"]))
+        if docker_dir.is_dir():
+            _, running = get_docker_services(docker_dir)
+            if running:
+                if enable:
+                    subprocess.run(
+                        ["docker", "compose", "up", "-d", svc],
+                        cwd=docker_dir,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                elif svc in running:
+                    subprocess.run(
+                        ["docker", "compose", "stop", svc],
+                        cwd=docker_dir,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                    subprocess.run(
+                        ["docker", "compose", "rm", "-f", svc],
+                        cwd=docker_dir,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+        print(json.dumps(build_state(refresh_models=False)))
+        return 0
+
     if cmd == "magic":
         subprocess.run(
             ["hyprctl", "dispatch", "togglespecialworkspace", "magic"],
