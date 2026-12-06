@@ -396,7 +396,8 @@ def apply_preset(cfg: dict) -> None:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
-        # Also close the AI Desktop Assistant if running
+        # Also close the AI Desktop Assistant if running (GUI or headless)
+        subprocess.run(["pkill", "-f", "lib/assistant/"], stderr=subprocess.DEVNULL)
         subprocess.run(["pkill", "-f", "assistant-unwrapped"], stderr=subprocess.DEVNULL)
         return
 
