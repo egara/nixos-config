@@ -396,6 +396,8 @@ def apply_preset(cfg: dict) -> None:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
+        # Also close the AI Desktop Assistant if running
+        subprocess.run(["pkill", "-f", "assistant-unwrapped"], stderr=subprocess.DEVNULL)
         return
 
     preset = cfg.get("preset", DEFAULT_CONFIG["preset"])
