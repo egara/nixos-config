@@ -3,6 +3,7 @@
 let
   c = config.lib.stylix.colors;
   fontName = config.stylix.fonts.monospace.name;
+  barCfg = nixosConfig.programs.sicos.hyprland.bar;
   
   # Import modularized components
   battery = import ./components/battery.nix { inherit config lib pkgs c fontName; };
@@ -20,6 +21,67 @@ let
   windowKiller = import ./components/windowkiller.nix { inherit config lib pkgs c fontName; };
   monitorManager = import ./components/monitormanager.nix { inherit config lib pkgs c fontName; };
   targetOsd = import ./components/targetosd.nix { inherit config lib pkgs c fontName; };
+
+  # Normalize string-only or attrset widget definitions into a uniform shape
+  normalizeWidget = val:
+    if builtins.isString val then
+      { widget = val; popup = ""; scope = ""; imports = []; }
+    else
+      {
+        widget = val.widget or "";
+        popup = val.popup or "";
+        scope = val.scope or "";
+        imports = val.imports or [];
+      };
+
+  builtinWidgets = {
+    system = normalizeWidget system;
+    sysinfo = normalizeWidget sysinfo;
+    workspaces = normalizeWidget workspaces;
+    clock = normalizeWidget clock;
+    tray = normalizeWidget tray;
+    wallpaper = normalizeWidget wallpaper;
+    battery = normalizeWidget battery;
+    misc = normalizeWidget misc;
+    controlcenter = normalizeWidget controlcenter;
+  };
+
+  resolveCustomWidget = _name: w:
+    let
+      raw =
+        if w.module != null then
+          let
+            loaded = if builtins.isPath w.module then import w.module else w.module;
+          in
+            loaded { inherit config lib pkgs c fontName; }
+        else
+          {
+            inherit (w) widget popup scope imports;
+          };
+    in
+      normalizeWidget raw;
+
+  customWidgets = lib.mapAttrs resolveCustomWidget barCfg.widgets;
+  allWidgets = builtinWidgets // customWidgets;
+
+  resolveWidget = name:
+    if builtins.hasAttr name allWidgets then
+      allWidgets.${name}
+    else
+      builtins.throw "SicOS-Bar: unknown widget '${name}'. Define it under programs.sicos.hyprland.bar.widgets or use a built-in widget (${lib.concatStringsSep ", " (builtins.attrNames builtinWidgets)}).";
+
+  leftNames = barCfg.left ++ barCfg.extraLeft;
+  centerNames = barCfg.center ++ barCfg.extraCenter;
+  rightNames = barCfg.right ++ barCfg.extraRight;
+  activeNames = lib.unique (leftNames ++ centerNames ++ rightNames);
+  activeWidgets = map resolveWidget activeNames;
+
+  leftWidgetsCode = lib.concatMapStringsSep "\n" (name: (resolveWidget name).widget) leftNames;
+  centerWidgetsCode = lib.concatMapStringsSep "\n" (name: (resolveWidget name).widget) centerNames;
+  rightWidgetsCode = lib.concatMapStringsSep "\n" (name: (resolveWidget name).widget) rightNames;
+  popupsCode = lib.concatMapStringsSep "\n" (w: w.popup) activeWidgets;
+  scopesCode = lib.concatMapStringsSep "\n" (w: w.scope) activeWidgets;
+  extraImportsCode = lib.concatStringsSep "\n" (lib.unique (lib.concatMap (w: w.imports) activeWidgets));
 in
 ''
 //@ pragma UseQApplication
@@ -39,6 +101,7 @@ import Quickshell.Services.Notifications
 import Quickshell.Io // for Process
 import Qt5Compat.GraphicalEffects
 import "Model.js" as Model
+${extraImportsCode}
 
 Scope {
     id: mainScope
@@ -424,7 +487,7 @@ PanelWindow {
         right: true
     }
     
-    WlrLayershell.keyboardFocus: (root.wallpaperVisible || root.clockVisible) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: root.activePopupNeedsKeyboard ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.namespace: "sicos:bar"
     
@@ -441,25 +504,48 @@ PanelWindow {
     // Exclusive zone so windows don't overlap
     exclusiveZone: 40
 
-    // Popup visibility state for smooth animations
-    property bool batteryVisible: false
+    // Unified popup state: at most one bar popup open at a time.
+    // Built-in and custom widgets use openPopup/closePopup/togglePopup.
+    property string activePopup: ""
+    property bool activePopupNeedsKeyboard: false
+    property real activePopupAnchorX: 0
+
+    function openPopup(id, needsKeyboard) {
+        root.activePopup = id;
+        root.activePopupNeedsKeyboard = (needsKeyboard === true);
+    }
+
+    function closePopup(id) {
+        if (root.activePopup === id) {
+            root.closePopups();
+        }
+    }
+
+    function closePopups() {
+        root.activePopup = "";
+        root.activePopupNeedsKeyboard = false;
+    }
+
+    function togglePopup(id, needsKeyboard) {
+        if (root.activePopup === id) {
+            root.closePopups();
+        } else {
+            root.openPopup(id, needsKeyboard);
+        }
+    }
+
+    // Per-widget hover and anchor state for built-in popups
     property bool batteryHovering: false
-    property bool wallpaperVisible: false
     property real wallpaperButtonX: 0
     property bool wallpaperHovering: false
-    property bool sysinfoVisible: false
     property bool sysinfoHovering: false
-    property bool trayMenuVisible: false
-    property bool clockVisible: false
     property bool clockHovering: false
-    property bool miscVisible: false
     property real miscButtonX: 0
     property bool miscHovering: false
-    property bool controlcenterVisible: false
     property real controlcenterButtonX: 0
     property bool controlcenterHovering: false
     
-    // Invisible background window to catch outside clicks for smooth exit animations
+    // Invisible background window to catch outside clicks
     PanelWindow {
         id: backgroundCatcher
         screen: root.screen
@@ -470,28 +556,16 @@ PanelWindow {
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
         exclusiveZone: -1
-        visible: root.batteryVisible || root.wallpaperVisible || root.sysinfoVisible || root.trayMenuVisible || root.miscVisible || root.controlcenterVisible || popupContent.opacity > 0 || popupContentWallpaper.opacity > 0 || popupContentMisc.opacity > 0 || popupContentCC.opacity > 0
+        visible: root.activePopup !== ""
         
         MouseArea {
             anchors.fill: parent
-            onClicked: {
-                root.batteryVisible = false
-                root.wallpaperVisible = false
-                root.sysinfoVisible = false
-                root.trayMenuVisible = false
-                root.miscVisible = false
-                root.controlcenterVisible = false
-            }
+            onClicked: root.closePopups()
         }
     }
 
     // --- POPUPS ---
-    ${battery.popup}
-    ${wallpaper.popup}
-    ${sysinfo.popup}
-    ${clock.popup}
-    ${misc.popup}
-    ${controlcenter.popup}
+    ${popupsCode}
 
     // Per-screen OSD giving feedback about the wallpaper target output
     ${targetOsd.widget}
@@ -512,9 +586,7 @@ PanelWindow {
             anchors.leftMargin: 4
             spacing: 10
 
-            ${system}
-            ${sysinfo.widget}
-            ${workspaces}
+            ${leftWidgetsCode}
         }
 
         // ==========================================
@@ -523,7 +595,7 @@ PanelWindow {
         RowLayout {
             anchors.centerIn: parent
             
-            ${clock.widget}
+            ${centerWidgetsCode}
         }
 
         // ==========================================
@@ -535,12 +607,7 @@ PanelWindow {
             anchors.rightMargin: 4
             spacing: 10
 
-            ${tray}
-
-            ${wallpaper.widget}
-            ${battery.widget}
-            ${misc.widget}
-            ${controlcenter.widget}
+            ${rightWidgetsCode}
         }
     }
 }
@@ -857,5 +924,6 @@ PanelWindow {
     ${windowSwitcher}
     ${windowKiller}
     ${monitorManager}
+    ${scopesCode}
 }
 ''

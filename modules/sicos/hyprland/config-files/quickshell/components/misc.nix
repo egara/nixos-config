@@ -3,9 +3,9 @@
   popup = ''
     PopupWindow {
             HyprlandFocusGrab {
-                active: root.miscVisible
+                active: root.activePopup === "misc"
                 windows: [miscPopup, root]
-                onCleared: root.miscVisible = false
+                onCleared: root.closePopup("misc")
             }
         id: miscPopup
         anchor.window: root
@@ -14,7 +14,7 @@
         anchor.rect.width: 1
         anchor.rect.height: 1
         anchor.edges: Edges.Bottom | Edges.Right
-        visible: root.miscVisible || popupContentMisc.opacity > 0
+        visible: root.activePopup === "misc" || popupContentMisc.opacity > 0
         implicitWidth: 340
         implicitHeight: 460
         color: "transparent"
@@ -73,7 +73,7 @@
         property real currentTrackPosition: 0
         Timer {
             interval: 1000
-            running: root.miscVisible && miscPopup.activePlayer && miscPopup.activePlayer.playbackState === 1
+            running: root.activePopup === "misc" && miscPopup.activePlayer && miscPopup.activePlayer.playbackState === 1
             repeat: true
             onTriggered: {
                 if (miscPopup.activePlayer) {
@@ -174,8 +174,8 @@
                 maskSource: popupBgMask
             }
 
-            opacity: root.miscVisible ? 1 : 0
-            y: root.miscVisible ? 0 : -20
+            opacity: root.activePopup === "misc" ? 1 : 0
+            y: root.activePopup === "misc" ? 0 : -20
             Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
             Behavior on y { NumberAnimation { duration: 250; easing.type: Easing.OutBack } }
 
@@ -327,7 +327,7 @@
                     PwNodePeakMonitor {
                         id: outputPeakMonitor
                         node: Pipewire.defaultAudioSink
-                        enabled: root.miscVisible && miscPopup.activePlayer && miscPopup.activePlayer.playbackState === 1
+                        enabled: root.activePopup === "misc" && miscPopup.activePlayer && miscPopup.activePlayer.playbackState === 1
                     }
 
                     Row {
@@ -504,7 +504,7 @@
                 id: popupCloseTimer
                 interval: 400
                 repeat: false
-                onTriggered: if (!root.miscHovering) root.miscVisible = false
+                onTriggered: if (!root.miscHovering) root.closePopup("misc")
             }
         }
     }
@@ -514,7 +514,7 @@
     // Miscellaneous Island
     Rectangle {
         id: miscIslandMain
-        color: hoverWidget.hovered ? "#${c.base03}" : (root.miscVisible ? "#E6${c.base02}" : "#CC${c.base01}")
+        color: hoverWidget.hovered ? "#${c.base03}" : (root.activePopup === "misc" ? "#E6${c.base02}" : "#CC${c.base01}")
         radius: 12
         Layout.preferredHeight: 32
         Layout.preferredWidth: miscLayout.implicitWidth + 20
@@ -962,7 +962,7 @@
             onTriggered: {
                 if (miscIslandMain.activePlayer) {
                     root.miscButtonX = musicIconRect.mapToItem(null, musicIconRect.width / 2, 0).x;
-                    root.miscVisible = true;
+                    root.openPopup("misc");
                 }
             }
         }
@@ -971,7 +971,7 @@
             id: widgetCloseTimer
             interval: 400
             repeat: false
-            onTriggered: if (!root.miscHovering) root.miscVisible = false
+            onTriggered: if (!root.miscHovering) root.closePopup("misc")
         }
     }
   '';

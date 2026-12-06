@@ -7,15 +7,15 @@
         anchor.item: clockWidgetContainer
         anchor.edges: Edges.Bottom
         anchor.gravity: Edges.Bottom
-        visible: root.clockVisible || popupContentClock.opacity > 0
+        visible: root.activePopup === "clock" || popupContentClock.opacity > 0
         implicitWidth: 720
         implicitHeight: 440
         color: "transparent"
 
         HyprlandFocusGrab {
-            active: root.clockVisible
+            active: root.activePopup === "clock"
             windows: [clockPopup, root]
-            onCleared: root.clockVisible = false
+            onCleared: root.closePopup("clock")
         }
 
         Item {
@@ -23,8 +23,8 @@
             width: parent.width
             height: parent.height
 
-            opacity: root.clockVisible ? 1 : 0
-            y: root.clockVisible ? 0 : -20
+            opacity: root.activePopup === "clock" ? 1 : 0
+            y: root.activePopup === "clock" ? 0 : -20
 
             Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
             Behavior on y { NumberAnimation { duration: 250; easing.type: Easing.OutBack } }
@@ -819,7 +819,7 @@
                 repeat: false
                 onTriggered: {
                     if (!root.clockHovering && !calendarRoot.editingLife && !birthInput.activeFocus) {
-                        root.clockVisible = false;
+                        root.closePopup("clock");
                     }
                 }
             }
@@ -830,7 +830,7 @@
   widget = ''
     Rectangle {
         id: clockWidgetContainer
-        color: hoverClock.hovered ? "#${c.base03}" : (root.clockVisible ? "#E6${c.base02}" : "#CC${c.base01}")
+        color: hoverClock.hovered ? "#${c.base03}" : (root.activePopup === "clock" ? "#E6${c.base02}" : "#CC${c.base01}")
         radius: 12 // Pill style
         Layout.preferredHeight: 32
         Layout.preferredWidth: clockLayout.implicitWidth + 20
@@ -910,7 +910,7 @@
             id: clockOpenTimer
             interval: 200
             repeat: false
-            onTriggered: root.clockVisible = true
+            onTriggered: root.openPopup("clock", true)
         }
 
         Timer {
@@ -919,7 +919,7 @@
             repeat: false
             onTriggered: {
                 if (!root.clockHovering && !calendarRoot.editingLife) {
-                    root.clockVisible = false;
+                    root.closePopup("clock");
                 }
             }
         }

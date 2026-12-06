@@ -9,15 +9,15 @@
         anchor.rect.width: 1
         anchor.rect.height: 1
         anchor.edges: Edges.Bottom | Edges.Left
-        visible: root.sysinfoVisible || popupSysContent.opacity > 0
+        visible: root.activePopup === "sysinfo" || popupSysContent.opacity > 0
         implicitWidth: 810
         implicitHeight: 460
         color: "transparent"
 
         HyprlandFocusGrab {
-            active: root.sysinfoVisible
+            active: root.activePopup === "sysinfo"
             windows: [sysinfoPopup, root]
-            onCleared: root.sysinfoVisible = false
+            onCleared: root.closePopup("sysinfo")
         }
 
         Item {
@@ -25,8 +25,8 @@
             width: parent.width
             height: parent.height
             
-            opacity: root.sysinfoVisible ? 1 : 0
-            y: root.sysinfoVisible ? 0 : -20
+            opacity: root.activePopup === "sysinfo" ? 1 : 0
+            y: root.activePopup === "sysinfo" ? 0 : -20
             
             Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
             Behavior on y { NumberAnimation { duration: 250; easing.type: Easing.OutBack } }
@@ -526,7 +526,7 @@
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
                                             // Closing the popup before starting the balance process
-                                            root.sysinfoVisible = false
+                                            root.closePopup("sysinfo")
                                             // Dynamically define window rules to float, size, and center the balance window
                                             var hyprRules = "hyprctl eval 'sicos_balance_rule1 = hl.window_rule({ match = { class = \"sicos-balance\" }, float = true }); sicos_balance_rule2 = hl.window_rule({ match = { class = \"sicos-balance\" }, size = { 1600, 900 } }); sicos_balance_rule3 = hl.window_rule({ match = { class = \"sicos-balance\" }, center = true })'; ";
                                             // Launching the balance process with the current data and metadata
@@ -690,7 +690,7 @@
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                root.sysinfoVisible = false
+                                root.closePopup("sysinfo")
                                 cmdRunner.command = ["uwsm", "app", "--", "kitty", "--class", "btop", "-e", "btop"]
                                 cmdRunner.running = true
                             }
@@ -740,7 +740,7 @@
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                root.sysinfoVisible = false
+                                root.closePopup("sysinfo")
                                 // The window killer is rendered only on the screen
                                 // whose sysinfo button was clicked
                                 windowKillerTargetScreen = root.screen.name;
@@ -786,7 +786,7 @@
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                root.sysinfoVisible = false
+                                root.closePopup("sysinfo")
                                 cmdRunner.command = ["uwsm", "app", "--", "kitty", "--class", "gdu", "-e", "gdu", "/"]
                                 cmdRunner.running = true
                             }
@@ -813,7 +813,7 @@
                 id: sysinfoCloseTimer
                 interval: 400
                 repeat: false
-                onTriggered: if (!root.sysinfoHovering) root.sysinfoVisible = false
+                onTriggered: if (!root.sysinfoHovering) root.closePopup("sysinfo")
             }
         }
         
@@ -849,7 +849,7 @@
         
         Timer {
             interval: 2500
-            running: root.sysinfoVisible // Only poll when open!
+            running: root.activePopup === "sysinfo" // Only poll when open!
             repeat: true
             onTriggered: topProc.running = true
         }
@@ -951,14 +951,14 @@
             id: sysinfoOpenTimer
             interval: 200
             repeat: false
-            onTriggered: root.sysinfoVisible = true
+            onTriggered: root.openPopup("sysinfo")
         }
         
         Timer {
             id: sysinfoCloseTimerWidget
             interval: 400
             repeat: false
-            onTriggered: if (!root.sysinfoHovering) root.sysinfoVisible = false
+            onTriggered: if (!root.sysinfoHovering) root.closePopup("sysinfo")
         }
         
         QtObject {

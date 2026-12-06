@@ -12,15 +12,15 @@
             id: trayMenuPopup
             anchor.window: root
             anchor.edges: Edges.Bottom
-            visible: root.trayMenuVisible
+            visible: root.activePopup === "trayMenu"
             HyprlandFocusGrab {
-                active: root.trayMenuVisible
+                active: root.activePopup === "trayMenu"
                 windows: [trayMenuPopup, root]
-                onCleared: root.trayMenuVisible = false
+                onCleared: root.closePopup("trayMenu")
             }
             onVisibleChanged: {
-                if (!visible && root.trayMenuVisible) {
-                    root.trayMenuVisible = false;
+                if (!visible && root.activePopup === "trayMenu") {
+                    root.closePopup("trayMenu");
                 }
             }
             implicitWidth: 240
@@ -41,7 +41,7 @@
                 anchor.rect.width = 0;
                 anchor.rect.height = 0;
                 
-                root.trayMenuVisible = true;
+                root.openPopup("trayMenu");
             }
 
             function pushMenu(menuModel) {
@@ -63,7 +63,7 @@
                     trayMenuPopup.menuStack = trayMenuPopup.menuStack.slice(0, -1);
                     trayMenuPopup.currentMenuModel = trayMenuPopup.menuStack[trayMenuPopup.menuStack.length - 1];
                 } else {
-                    root.trayMenuVisible = false;
+                    root.closePopup("trayMenu");
                 }
             }
 
@@ -76,8 +76,8 @@
                 border.color: "#33${c.base05}"
                 border.width: 1
                 
-                opacity: root.trayMenuVisible ? 1 : 0
-                y: root.trayMenuVisible ? 0 : -10
+                opacity: root.activePopup === "trayMenu" ? 1 : 0
+                y: root.activePopup === "trayMenu" ? 0 : -10
                 
                 Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                 Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutBack } }
@@ -235,7 +235,7 @@
                                         } else if (modelData.triggered) {
                                             modelData.triggered();
                                         }
-                                        root.trayMenuVisible = false;
+                                        root.closePopup("trayMenu");
                                     }
                                 }
                             }

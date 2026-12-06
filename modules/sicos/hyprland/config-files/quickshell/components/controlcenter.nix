@@ -3,9 +3,9 @@
   popup = ''
     PopupWindow {
             HyprlandFocusGrab {
-                active: root.controlcenterVisible
+                active: (root.activePopup === "controlcenter")
                 windows: [ccPopup, root]
-                onCleared: root.controlcenterVisible = false
+                onCleared: root.closePopup("controlcenter")
             }
         id: ccPopup
         anchor.window: root
@@ -14,7 +14,7 @@
         anchor.rect.width: 1
         anchor.rect.height: 1
         anchor.edges: Edges.Bottom | Edges.Right
-        visible: root.controlcenterVisible || popupContentCC.opacity > 0
+        visible: (root.activePopup === "controlcenter") || popupContentCC.opacity > 0
         implicitWidth: 440
         implicitHeight: 520
         color: "transparent"
@@ -199,15 +199,15 @@
 
             Timer {
                 interval: 60000
-                running: root.controlcenterVisible
+                running: (root.activePopup === "controlcenter")
                 repeat: true
                 onTriggered: ccInfoProc.running = true
             }
 
             Connections {
                 target: root
-                function onControlcenterVisibleChanged() {
-                    if (root.controlcenterVisible) {
+                function onActivePopupChanged() {
+                    if (root.activePopup === "controlcenter") {
                         ccInfoProc.running = true;
                         networkPollProc.running = true;
                         monitorPollProc.running = true;
@@ -243,7 +243,7 @@
 
             Timer {
                 interval: 5000
-                running: root.controlcenterVisible
+                running: (root.activePopup === "controlcenter")
                 repeat: true
                 onTriggered: {
                     networkPollProc.running = true;
@@ -278,14 +278,14 @@
 
             Timer {
                 interval: 2000
-                running: root.controlcenterVisible && ccData.profileExpanded
+                running: (root.activePopup === "controlcenter") && ccData.profileExpanded
                 repeat: true
                 onTriggered: networkStatsProc.running = true
             }
             Connections {
                 target: ccData
                 function onProfileExpandedChanged() {
-                    if (ccData.profileExpanded && root.controlcenterVisible) {
+                    if (ccData.profileExpanded && (root.activePopup === "controlcenter")) {
                         networkStatsProc.running = true;
                     }
                 }
@@ -378,8 +378,8 @@
                 fontPollProc.running = true;
             }
 
-            opacity: root.controlcenterVisible ? 1 : 0
-            y: root.controlcenterVisible ? 0 : -20
+            opacity: (root.activePopup === "controlcenter") ? 1 : 0
+            y: (root.activePopup === "controlcenter") ? 0 : -20
             Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
             Behavior on y { NumberAnimation { duration: 250; easing.type: Easing.OutBack } }
 
@@ -511,7 +511,7 @@
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 onClicked: {
-                                    root.controlcenterVisible = false;
+                                    root.closePopup("controlcenter");
                                     cmdRunner.exec(["sh", "-c", "sleep 0.5 && hyprshot -m region --raw | satty --filename - --early-exit --copy-command wl-copy --initial-tool arrow --output-filename $HOME/Pictures/screenshot-$(date '+%Y%m%d-%H:%M:%S').png"]);
                                 }
                             }
@@ -533,7 +533,7 @@
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 onClicked: {
-                                    root.controlcenterVisible = false;
+                                    root.closePopup("controlcenter");
                                     cmdRunner.exec(["sh", "-c", "nohup $HOME/.config/sicos/scripts/show-hyprland-keybindings.sh >/dev/null 2>&1 &"]);
                                 }
                             }
@@ -555,7 +555,7 @@
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 onClicked: {
-                                    root.controlcenterVisible = false;
+                                    root.closePopup("controlcenter");
                                     cmdRunner.exec(["sh", "-c", "hyprctl eval 'sicos_about_rule1 = hl.window_rule({ match = { class = \"sicos-about\" }, float = true }); sicos_about_rule2 = hl.window_rule({ match = { class = \"sicos-about\" }, size = { 1600, 900 } }); sicos_about_rule3 = hl.window_rule({ match = { class = \"sicos-about\" }, center = true })'; uwsm app -- kitty --class sicos-about sh -c $HOME/.config/sicos/scripts/fastfetch-about.sh"]);
                                 }
                             }
@@ -581,7 +581,7 @@
                                 hoverEnabled: true
                                 onClicked: {
                                     cmdRunner.exec(["uwsm", "app", "--", "wlogout", "--protocol", "layer-shell", "-b", "6"])
-                                    root.controlcenterVisible = false;
+                                    root.closePopup("controlcenter");
                                 }
                             }
                         }
@@ -708,7 +708,7 @@
 
                     Timer {
                         interval: 2000
-                        running: root.controlcenterVisible && !popupContentCC.isDraggingBrightness
+                        running: (root.activePopup === "controlcenter") && !popupContentCC.isDraggingBrightness
                         repeat: true
                         onTriggered: brightnessPollProc.running = true
                     }
@@ -2013,7 +2013,7 @@
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
-                                            root.controlcenterVisible = false;
+                                            root.closePopup("controlcenter");
                                             popupContentCC.applyFontSize(popupContentCC.pendingFontSize);
                                         }
                                     }
@@ -2187,7 +2187,7 @@
                                             if (!modelData.active) {
                                                 // Abre la GUI de NetworkManager para gestionar conexiones complejas (contraseñas, etc)
                                                 cmdRunner.exec(["uwsm", "app", "--", "nm-connection-editor"]);
-                                                root.controlcenterVisible = false;
+                                                root.closePopup("controlcenter");
                                             }
                                         }
                                     }
@@ -2226,7 +2226,7 @@
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: {
                                         cmdRunner.exec(["uwsm", "app", "--", "blueman-manager"]);
-                                        root.controlcenterVisible = false;
+                                        root.closePopup("controlcenter");
                                     }
                                 }
                             }
@@ -2271,7 +2271,7 @@
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
                                             cmdRunner.exec(["uwsm", "app", "--", "blueman-manager"]);
-                                            root.controlcenterVisible = false;
+                                            root.closePopup("controlcenter");
                                         }
                                     }
                                 }
@@ -2360,7 +2360,7 @@
                 id: ccCloseTimer
                 interval: 400
                 repeat: false
-                onTriggered: if (!root.controlcenterHovering) root.controlcenterVisible = false
+                onTriggered: if (!root.controlcenterHovering) root.closePopup("controlcenter")
             }
         }
     }
@@ -2373,7 +2373,7 @@
         radius: 16
         border.width: 2
         border.color: "white"
-        color: hoverCC.hovered ? "#${c.base03}" : (root.controlcenterVisible ? "#E6${c.base02}" : "#CC${c.base01}")
+        color: hoverCC.hovered ? "#${c.base03}" : ((root.activePopup === "controlcenter") ? "#E6${c.base02}" : "#CC${c.base01}")
 
         Rectangle {
             id: ccBtnAvatarMask
@@ -2403,7 +2403,7 @@
         Text {
             anchors.centerIn: parent
             text: "" // Fallback icon
-            color: root.controlcenterVisible ? "#${c.base0D}" : "#${c.base05}"
+            color: (root.activePopup === "controlcenter") ? "#${c.base0D}" : "#${c.base05}"
             font.family: "${fontName}"
             font.pixelSize: 15
             visible: ccBtnAvatarImage.status !== Image.Ready
@@ -2431,7 +2431,7 @@
             repeat: false
             onTriggered: {
                 root.controlcenterButtonX = ccButton.mapToItem(null, ccButton.width / 2, 0).x;
-                root.controlcenterVisible = true;
+                root.openPopup("controlcenter");
             }
         }
 
@@ -2439,7 +2439,7 @@
             id: ccCloseTimerWidget
             interval: 400
             repeat: false
-            onTriggered: if (!root.controlcenterHovering) root.controlcenterVisible = false
+            onTriggered: if (!root.controlcenterHovering) root.closePopup("controlcenter")
         }
     }
   '';

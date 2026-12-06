@@ -226,6 +226,263 @@ programs.sicos.hyprland = {
 };
 ```
 
+## Extending SicOS-Bar (Custom Widgets)
+
+When `programs.sicos.hyprland.shell = "sicos-bar"` (the default), SicOS-Bar can be customized and extended directly from your NixOS configuration without modifying the SicOS module itself. You can reorder or remove built-in widgets, override any built-in widget, or inject your own custom QML widgets with popups, global state, and Stylix theming.
+
+### 1. Bar Layout Options
+
+All layout options live under `programs.sicos.hyprland.bar`:
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `bar.left` | `listOf str` | `[ "system" "sysinfo" "workspaces" ]` | Ordered widget names rendered in the left `RowLayout`. |
+| `bar.center` | `listOf str` | `[ "clock" ]` | Ordered widget names rendered in the center `RowLayout`. |
+| `bar.right` | `listOf str` | `[ "tray" "wallpaper" "battery" "misc" "controlcenter" ]` | Ordered widget names rendered in the right `RowLayout`. |
+| `bar.extraLeft` | `listOf str` | `[]` | Widget names appended to `bar.left` without overriding defaults. |
+| `bar.extraCenter` | `listOf str` | `[]` | Widget names appended to `bar.center` without overriding defaults. |
+| `bar.extraRight` | `listOf str` | `[]` | Widget names appended to `bar.right` without overriding defaults. |
+| `bar.widgets` | `attrsOf submodule` | `{}` | Custom widget definitions referenced by name in `left`/`center`/`right` or `extra*`. |
+
+> **Tip:** Prefer `extraLeft` / `extraCenter` / `extraRight` when you just want to append a widget, so you automatically keep any new built-in widgets added in future SicOS updates. Override `left` / `center` / `right` when you want to remove a built-in widget (for example, `battery` on a desktop) or change the exact order.
+
+#### Built-in Widget Reference
+
+| Name | Default Zone | Description |
+| --- | --- | --- |
+| `system` | `left` | Launcher button (`walker`) and power menu trigger (`wlogout`). |
+| `sysinfo` | `left` | CPU/RAM ring gauges with interactive top-processes popup. |
+| `workspaces` | `left` | Hyprland workspace pills with active app icons. |
+| `clock` | `center` | DND bell toggle, date/time pill, and calendar/Memento Mori popup. |
+| `tray` | `right` | System tray (`Quickshell.Services.SystemTray`) with nested menu popup. |
+| `wallpaper` | `right` | Visual wallpaper gallery popup and quick randomizer. |
+| `battery` | `right` | UPower battery pill and health/drain-rate popup (auto-hidden if no battery). |
+| `misc` | `right` | Caps/Num Lock, PipeWire privacy indicators, and MPRIS media popup. |
+| `controlcenter` | `right` | Audio/brightness sliders, network telemetry, scaling, and quick toggles. |
+
+### 2. Defining a Custom Widget (`bar.widgets.<name>`)
+
+Each entry in `programs.sicos.hyprland.bar.widgets.<name>` accepts the following options:
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `module` | `nullOr (path \| function)` | `null` | Path to a `.nix` component file or a Nix function `{ config, lib, pkgs, c, fontName }: ...` returning either a QML string or `{ widget, popup ? "", scope ? "", imports ? [] }`. |
+| `widget` | `str` | `""` | Inline QML item placed inside the bar's `RowLayout` (used when `module` is `null`). |
+| `popup` | `str` | `""` | Inline QML `PopupWindow` (or sibling element inside `root`) (used when `module` is `null`). |
+| `scope` | `str` | `""` | Optional QML declarations injected into `mainScope` (shared across all monitors, e.g. `Process`, `Timer`, or global properties). |
+| `imports` | `listOf str` | `[]` | Extra QML `import` lines (e.g. `''import QtQuick.Controls''`), deduplicated automatically. |
+
+If `module` is provided, it receives the exact same arguments as SicOS's built-in components:
+
+- `c`: `config.lib.stylix.colors` (Base16 hex strings without `#`, e.g. `#${c.base00}` to `#${c.base0F}`, or with alpha like `#CC${c.base01}`).
+- `fontName`: `config.stylix.fonts.monospace.name` (use `font.family: "${fontName}"`).
+- `pkgs`, `lib`, `config`: Home Manager's `pkgs`, `lib`, and `config` (useful for referencing Nix store binaries like `${pkgs.curl}/bin/curl`).
+
+### 3. QML Runtime Contract & Available APIs
+
+When your widget is rendered inside `shell.qml`, it runs inside a per-screen `PanelWindow { id: root }` wrapped by a global `Scope { id: mainScope }`:
+
+- **Unified Popup API (on `root`):**
+  - `root.activePopup` (`string`): ID of the currently open popup on this screen, or `""` when none is open.
+  - `root.openPopup(id, needsKeyboard)`: Opens popup `id` (closing any other open popup). Set `needsKeyboard = true` if your popup contains a `TextInput` or needs `WlrKeyboardFocus.OnDemand`.
+  - `root.closePopup(id)`: Closes `id` only if it is currently active (safe for hover-out timers).
+  - `root.closePopups()`: Closes whichever popup is currently open (automatically called when clicking outside via `backgroundCatcher`).
+  - `root.togglePopup(id, needsKeyboard)`: Toggles popup `id`.
+  - `root.activePopupAnchorX` (`real`): Optional helper property you can set from your bar widget to align a popup/beak.
+- **Screen & Bar Geometry (on `root`):**
+  - `root.screen` / `modelData`: The QuickShell screen object (`root.screen.name` gives the Wayland output name, e.g. `"DP-1"`).
+  - `root.width`, `root.height`: Dimensions of the floating bar window.
+- **Global Helpers (on `mainScope`):**
+  - `mainScope.showTargetOsd(outputs, label, value)`: Triggers the shared multi-monitor feedback pill on the specified output names (e.g. `["DP-1"]`).
+  - `cmdRunner.exec([...])`: Fire-and-forget `Process` helper for launching commands.
+- **Pre-imported QML Modules:**
+  `QtQuick`, `QtQuick.Controls`, `QtQuick.Layouts`, `QtQuick.Effects`, `Quickshell`, `Quickshell.Wayland`, `Quickshell.Hyprland`, `Quickshell.Widgets`, `Quickshell.Services.UPower`, `Quickshell.Services.Mpris`, `Quickshell.Services.Pipewire`, `Quickshell.Services.SystemTray`, `Quickshell.Services.Notifications`, `Quickshell.Io`, and `Qt5Compat.GraphicalEffects`.
+
+### 4. Examples
+
+#### Example A: Simple Inline Pill Widget (No Popup)
+
+```nix
+programs.sicos.hyprland.bar = {
+  widgets.hostnameBadge = {
+    module = { c, fontName, ... }: ''
+      Rectangle {
+        Layout.preferredHeight: 32
+        Layout.preferredWidth: label.implicitWidth + 20
+        radius: 12
+        color: "#CC${c.base01}"
+
+        Text {
+          id: label
+          anchors.centerIn: parent
+          text: "󰌢 nixos"
+          color: "#${c.base0D}"
+          font.family: "${fontName}"
+          font.pixelSize: 13
+          font.bold: true
+        }
+      }
+    '';
+  };
+
+  extraLeft = [ "hostnameBadge" ];
+};
+```
+
+#### Example B: Standalone Component File with Popup & Global `Process`
+
+Create `my-widgets/pomodoro.nix`:
+
+```nix
+{ pkgs, c, fontName, ... }:
+{
+  # Shared state across all monitors inside mainScope
+  scope = ''
+    property int pomodoroSeconds: 1500
+    property bool pomodoroRunning: false
+
+    Timer {
+      interval: 1000
+      repeat: true
+      running: mainScope.pomodoroRunning
+      onTriggered: {
+        if (mainScope.pomodoroSeconds > 0) {
+          mainScope.pomodoroSeconds -= 1;
+        } else {
+          mainScope.pomodoroRunning = false;
+          cmdRunner.exec(["${pkgs.libnotify}/bin/notify-send", "Pomodoro", "Time is up!"]);
+        }
+      }
+    }
+  '';
+
+  # PopupWindow anchored to the bar using the unified activePopup API
+  popup = ''
+    PopupWindow {
+      id: pomodoroPopup
+      anchor.window: root
+      anchor.rect.x: root.width - 10
+      anchor.rect.y: root.height
+      anchor.rect.width: 1
+      anchor.rect.height: 1
+      anchor.edges: Edges.Bottom | Edges.Right
+      visible: root.activePopup === "pomodoro"
+      implicitWidth: 220
+      implicitHeight: 110
+      color: "transparent"
+
+      HyprlandFocusGrab {
+        active: root.activePopup === "pomodoro"
+        windows: [pomodoroPopup, root]
+        onCleared: root.closePopup("pomodoro")
+      }
+
+      Rectangle {
+        anchors.fill: parent
+        radius: 16
+        color: "#F0${c.base00}"
+        border.color: "#${c.base02}"
+        border.width: 1
+
+        RowLayout {
+          anchors.centerIn: parent
+          spacing: 12
+
+          Rectangle {
+            width: 80; height: 34; radius: 12
+            color: "#${c.base0D}"
+            Text {
+              anchors.centerIn: parent
+              text: mainScope.pomodoroRunning ? "Pause" : "Start"
+              color: "#${c.base00}"
+              font.family: "${fontName}"
+              font.bold: true
+            }
+            MouseArea {
+              anchors.fill: parent
+              cursorShape: Qt.PointingHandCursor
+              onClicked: mainScope.pomodoroRunning = !mainScope.pomodoroRunning
+            }
+          }
+
+          Rectangle {
+            width: 80; height: 34; radius: 12
+            color: "#${c.base02}"
+            Text {
+              anchors.centerIn: parent
+              text: "Reset"
+              color: "#${c.base05}"
+              font.family: "${fontName}"
+            }
+            MouseArea {
+              anchors.fill: parent
+              cursorShape: Qt.PointingHandCursor
+              onClicked: {
+                mainScope.pomodoroRunning = false;
+                mainScope.pomodoroSeconds = 1500;
+              }
+            }
+          }
+        }
+      }
+    }
+  '';
+
+  # Bar pill widget placed in the RowLayout
+  widget = ''
+    Rectangle {
+      Layout.preferredHeight: 32
+      Layout.preferredWidth: pomoText.implicitWidth + 20
+      radius: 12
+      color: hoverPomo.hovered ? "#${c.base03}" : (root.activePopup === "pomodoro" ? "#E6${c.base02}" : "#CC${c.base01}")
+
+      Text {
+        id: pomoText
+        anchors.centerIn: parent
+        text: {
+          let m = Math.floor(mainScope.pomodoroSeconds / 60);
+          let s = mainScope.pomodoroSeconds % 60;
+          return " " + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+        }
+        color: mainScope.pomodoroRunning ? "#${c.base0B}" : "#${c.base05}"
+        font.family: "${fontName}"
+        font.pixelSize: 13
+        font.bold: true
+      }
+
+      HoverHandler { id: hoverPomo }
+
+      MouseArea {
+        anchors.fill: parent
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.togglePopup("pomodoro")
+      }
+    }
+  '';
+}
+```
+
+Then register it in your host config:
+
+```nix
+programs.sicos.hyprland.bar = {
+  widgets.pomodoro.module = ./my-widgets/pomodoro.nix;
+  extraRight = [ "pomodoro" ];
+};
+```
+
+#### Example C: Reordering or Removing Built-in Widgets
+
+```nix
+programs.sicos.hyprland.bar = {
+  # Remove "battery" on a desktop and move "clock" to the right
+  center = [];
+  right = [ "tray" "wallpaper" "misc" "clock" "controlcenter" ];
+};
+```
+
+> **Note:** Defining `bar.widgets.<builtinName>` (for example `bar.widgets.clock`) overrides that built-in widget while keeping the rest of the bar intact.
+
 # NixOS System Configurations
 
 This section details the pre-defined system configurations available in this repository.

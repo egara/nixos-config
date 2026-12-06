@@ -14,15 +14,15 @@ in
         anchor.rect.width: 1
         anchor.rect.height: 1
         anchor.edges: Edges.Bottom | Edges.Right
-        visible: root.wallpaperVisible || popupContentWallpaper.opacity > 0
+        visible: root.activePopup === "wallpaper" || popupContentWallpaper.opacity > 0
         implicitWidth: 640
         implicitHeight: 700
         color: "transparent"
 
         HyprlandFocusGrab {
-            active: root.wallpaperVisible
+            active: root.activePopup === "wallpaper"
             windows: [wallpaperPopup, root]
-            onCleared: root.wallpaperVisible = false
+            onCleared: root.closePopup("wallpaper")
         }
 
         Item {
@@ -30,8 +30,8 @@ in
             width: parent.width
             height: parent.height
 
-            opacity: root.wallpaperVisible ? 1 : 0
-            y: root.wallpaperVisible ? 0 : -20
+            opacity: root.activePopup === "wallpaper" ? 1 : 0
+            y: root.activePopup === "wallpaper" ? 0 : -20
 
             Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
             Behavior on y { NumberAnimation { duration: 250; easing.type: Easing.OutBack } }
@@ -364,7 +364,7 @@ in
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     cmdRunner.exec(["nautilus", popupContentWallpaper.wallpapersDirPath]);
-                                    root.wallpaperVisible = false;
+                                    root.closePopup("wallpaper");
                                 }
                             }
                         }
@@ -979,7 +979,7 @@ in
                 id: wallpaperCloseTimer
                 interval: 400
                 repeat: false
-                onTriggered: if (!root.wallpaperHovering && !searchInput.activeFocus && popupContentWallpaper.openDropdownIndex === -1) root.wallpaperVisible = false
+                onTriggered: if (!root.wallpaperHovering && !searchInput.activeFocus && popupContentWallpaper.openDropdownIndex === -1) root.closePopup("wallpaper")
             }
         }
     }
@@ -991,7 +991,7 @@ in
         Layout.preferredWidth: 36
         Layout.preferredHeight: 32
         radius: 12
-        color: hoverWallpaper.hovered ? "#${c.base03}" : (root.wallpaperVisible ? "#E6${c.base02}" : "#CC${c.base01}")
+        color: hoverWallpaper.hovered ? "#${c.base03}" : (root.activePopup === "wallpaper" ? "#E6${c.base02}" : "#CC${c.base01}")
 
         Text {
             anchors.centerIn: parent
@@ -1028,8 +1028,8 @@ in
                     cmdRunner.exec(["python3", "${sicosWallpapersPy}", "--random"]);
                 } else {
                     root.wallpaperButtonX = wallpaperButton.mapToItem(null, wallpaperButton.width / 2, 0).x;
-                    root.wallpaperVisible = !root.wallpaperVisible;
-                    if (root.wallpaperVisible) {
+                    root.togglePopup("wallpaper", true);
+                    if (root.activePopup === "wallpaper") {
                         popupContentWallpaper.refreshList();
                     }
                 }
@@ -1042,7 +1042,7 @@ in
             repeat: false
             onTriggered: {
                 root.wallpaperButtonX = wallpaperButton.mapToItem(null, wallpaperButton.width / 2, 0).x;
-                root.wallpaperVisible = true;
+                root.openPopup("wallpaper", true);
                 popupContentWallpaper.refreshList();
             }
         }
@@ -1051,7 +1051,7 @@ in
             id: wallpaperCloseTimerWidget
             interval: 400
             repeat: false
-            onTriggered: if (!root.wallpaperHovering && !searchInput.activeFocus && popupContentWallpaper.openDropdownIndex === -1) root.wallpaperVisible = false
+            onTriggered: if (!root.wallpaperHovering && !searchInput.activeFocus && popupContentWallpaper.openDropdownIndex === -1) root.closePopup("wallpaper")
         }
     }
   '';

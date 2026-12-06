@@ -31,6 +31,79 @@ in
       description = "Which shell to use (waybar or sicos-bar).";
     };
 
+    # SicOS-Bar (QuickShell) layout & extensibility
+    bar = {
+      left = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ "system" "sysinfo" "workspaces" ];
+        description = "Ordered list of widget names displayed on the left side of SicOS-Bar.";
+      };
+
+      center = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ "clock" ];
+        description = "Ordered list of widget names displayed in the center of SicOS-Bar.";
+      };
+
+      right = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ "tray" "wallpaper" "battery" "misc" "controlcenter" ];
+        description = "Ordered list of widget names displayed on the right side of SicOS-Bar.";
+      };
+
+      extraLeft = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [];
+        description = "Additional widget names appended to the left side of SicOS-Bar without overriding defaults.";
+      };
+
+      extraCenter = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [];
+        description = "Additional widget names appended to the center of SicOS-Bar without overriding defaults.";
+      };
+
+      extraRight = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [];
+        description = "Additional widget names appended to the right side of SicOS-Bar without overriding defaults.";
+      };
+
+      widgets = lib.mkOption {
+        type = lib.types.attrsOf (lib.types.submodule {
+          options = {
+            module = lib.mkOption {
+              type = lib.types.nullOr (lib.types.either lib.types.path (lib.types.functionTo (lib.types.either lib.types.str lib.types.attrs)));
+              default = null;
+              description = "Path to a Nix component file or a function `{ config, lib, pkgs, c, fontName }: { widget, popup ? \"\", scope ? \"\", imports ? [] } | str`.";
+            };
+            widget = lib.mkOption {
+              type = lib.types.str;
+              default = "";
+              description = "Inline QML string for the bar widget (used when `module` is null).";
+            };
+            popup = lib.mkOption {
+              type = lib.types.str;
+              default = "";
+              description = "Inline QML string for the widget's PopupWindow (used when `module` is null).";
+            };
+            scope = lib.mkOption {
+              type = lib.types.str;
+              default = "";
+              description = "Optional QML declarations injected into mainScope (shared across screens).";
+            };
+            imports = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              default = [];
+              description = "Extra QML import statements required by this widget.";
+            };
+          };
+        });
+        default = {};
+        description = "Custom widget definitions for SicOS-Bar, referenced by name in `left`, `center`, `right`, or `extra*`.";
+      };
+    };
+
     # Group lock and idle configs
     hyprlock = {
       configFile = lib.mkOption {

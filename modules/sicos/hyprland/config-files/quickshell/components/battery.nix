@@ -9,7 +9,7 @@
         anchor.rect.width: 1
         anchor.rect.height: 1
         anchor.edges: Edges.Bottom | Edges.Right
-        visible: root.batteryVisible || popupContent.opacity > 0
+        visible: root.activePopup === "battery" || popupContent.opacity > 0
         implicitWidth: 440
         implicitHeight: hasChargeLimit ? 250 : 198
         color: "transparent"
@@ -39,8 +39,8 @@
 
         Connections {
             target: root
-            function onBatteryVisibleChanged() {
-                if (root.batteryVisible) {
+            function onActivePopupChanged() {
+                if (root.activePopup === "battery") {
                     chargeLimitProc.running = true;
                 }
             }
@@ -160,9 +160,9 @@
         }
 
         HyprlandFocusGrab {
-            active: root.batteryVisible
+            active: root.activePopup === "battery"
             windows: [batteryPopup, root]
-            onCleared: root.batteryVisible = false
+            onCleared: root.closePopup("battery")
         }
 
         Item {
@@ -170,8 +170,8 @@
             width: parent.width
             height: parent.height
             
-            opacity: root.batteryVisible ? 1 : 0
-            y: root.batteryVisible ? 0 : -20
+            opacity: root.activePopup === "battery" ? 1 : 0
+            y: root.activePopup === "battery" ? 0 : -20
             
             Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
             Behavior on y { NumberAnimation { duration: 250; easing.type: Easing.OutBack } }
@@ -428,7 +428,7 @@
                 id: batteryCloseTimer
                 interval: 400
                 repeat: false
-                onTriggered: if (!root.batteryHovering) root.batteryVisible = false
+                onTriggered: if (!root.batteryHovering) root.closePopup("battery")
             }
         }
     }
@@ -439,7 +439,7 @@
     Rectangle {
         id: batteryWidgetContainer
         property bool showPercent: UPower.displayDevice != null && UPower.displayDevice.state !== 4 && UPower.displayDevice.state !== 5
-        color: hoverBattery.hovered ? "#${c.base03}" : (root.batteryVisible ? "#E6${c.base02}" : "#CC${c.base01}")
+        color: hoverBattery.hovered ? "#${c.base03}" : (root.activePopup === "battery" ? "#E6${c.base02}" : "#CC${c.base01}")
         radius: 12 // Fully rounded pill
         Layout.preferredHeight: 32
         Layout.preferredWidth: showPercent ? 62 : 36
@@ -501,14 +501,14 @@
             id: batteryOpenTimer
             interval: 200
             repeat: false
-            onTriggered: root.batteryVisible = true
+            onTriggered: root.openPopup("battery")
         }
         
         Timer {
             id: batteryCloseTimerWidget
             interval: 400
             repeat: false
-            onTriggered: if (!root.batteryHovering) root.batteryVisible = false
+            onTriggered: if (!root.batteryHovering) root.closePopup("battery")
         }
     }
   '';
