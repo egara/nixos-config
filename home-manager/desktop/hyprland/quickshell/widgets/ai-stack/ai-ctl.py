@@ -221,8 +221,8 @@ def get_docker_services(docker_dir: Path) -> tuple[list[str], list[str]]:
 
 
 def ensure_magic_window_rule() -> None:
-    """Register Hyprland dynamic window rule for AI terminals in special:magic."""
-    rule = 'sicos_ai_rule1 = hl.window_rule({ match = { class = "^(sicos-ai|flm|scayle)$" }, workspace = "special:magic" })'
+    """Register Hyprland dynamic window rule for AI terminals in special:magic without stealing focus."""
+    rule = 'sicos_ai_rule1 = hl.window_rule({ match = { class = "^(sicos-ai|flm|scayle)$" }, workspace = "special:magic silent", no_initial_focus = true })'
     subprocess.run(
         ["hyprctl", "eval", rule],
         stdout=subprocess.DEVNULL,
