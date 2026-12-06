@@ -230,6 +230,24 @@ def ensure_magic_window_rule() -> None:
     )
 
 
+def is_preset_active(cfg: dict, flm_running: bool, scayle_running: bool, docker_running: list[str]) -> bool:
+    """Return True when all enabled targets in the saved preset are currently running."""
+    preset = cfg.get("preset", DEFAULT_CONFIG["preset"])
+    selected_docker = cfg.get("docker", {}).get("services", [])
+    docker_preset_ok = (not preset.get("docker")) or (
+        len(selected_docker) > 0 and all(s in docker_running for s in selected_docker)
+    )
+    has_any_target = bool(
+        preset.get("flm") or preset.get("scayle") or (preset.get("docker") and len(selected_docker) > 0)
+    )
+    return bool(
+        has_any_target
+        and (not preset.get("flm") or flm_running)
+        and (not preset.get("scayle") or scayle_running)
+        and docker_preset_ok
+    )
+
+
 def build_state(refresh_models: bool = False) -> dict:
     """Collect full configuration and live runtime state."""
     cfg = load_config()
@@ -249,17 +267,7 @@ def build_state(refresh_models: bool = False) -> dict:
 
     flm_running = is_process_running(FLM_PATTERN)
     scayle_running = is_process_running(SCAYLE_PATTERN)
-    preset = cfg.get("preset", DEFAULT_CONFIG["preset"])
-    selected_docker = cfg.get("docker", {}).get("services", [])
-    docker_preset_ok = (not preset.get("docker")) or (
-        len(selected_docker) > 0 and all(s in docker_running for s in selected_docker)
-    )
-    preset_active = (
-        (not preset.get("flm") or flm_running)
-        and (not preset.get("scayle") or scayle_running)
-        and docker_preset_ok
-        and (preset.get("flm") or preset.get("scayle") or (preset.get("docker") and len(selected_docker) > 0))
-    )
+    preset_active = is_preset_active(cfg, flm_running, scayle_running, docker_running)
 
     return {
         "config": cfg,
@@ -370,20 +378,37 @@ def toggle_docker(cfg: dict) -> None:
 
 
 def apply_preset(cfg: dict) -> None:
-    """Reconcile FLM, SCAYLE, and Docker services to match the saved preset."""
+    """Toggle the saved preset: stop all active services if already active, otherwise apply it."""
+    docker_dir = expand_path(cfg.get("dockerDir", DEFAULT_CONFIG["dockerDir"]))
+    _, running = get_docker_services(docker_dir) if docker_dir.is_dir() else ([], [])
+    flm_running = is_process_running(FLM_PATTERN)
+    scayle_running = is_process_running(SCAYLE_PATTERN)
+
+    if is_preset_active(cfg, flm_running, scayle_running, running):
+        if flm_running:
+            toggle_flm(cfg)
+        if scayle_running:
+            toggle_scayle(cfg)
+        if running and docker_dir.is_dir():
+            subprocess.run(
+                ["docker", "compose", "down"],
+                cwd=docker_dir,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        return
+
     preset = cfg.get("preset", DEFAULT_CONFIG["preset"])
 
     want_flm = bool(preset.get("flm"))
-    if want_flm != is_process_running(FLM_PATTERN):
+    if want_flm != flm_running:
         toggle_flm(cfg)
 
     want_scayle = bool(preset.get("scayle"))
-    if want_scayle != is_process_running(SCAYLE_PATTERN):
+    if want_scayle != scayle_running:
         toggle_scayle(cfg)
 
-    docker_dir = expand_path(cfg.get("dockerDir", DEFAULT_CONFIG["dockerDir"]))
     if docker_dir.is_dir():
-        _, running = get_docker_services(docker_dir)
         selected = cfg.get("docker", {}).get("services", [])
         want_docker = bool(preset.get("docker")) and len(selected) > 0
         if want_docker:
