@@ -162,7 +162,7 @@ in
       anchors.margins: 14
       spacing: 10
 
-      // Header with title, assistant shortcut, and magic workspace shortcut
+      // Header with title and assistant shortcut
       RowLayout {
         Layout.fillWidth: true
         spacing: 8
@@ -175,21 +175,32 @@ in
           Layout.fillWidth: true
         }
 
-        // Launch AI Desktop Assistant
+        // Launch AI Desktop Assistant (Caffeine-style icon + label button)
         Rectangle {
-          Layout.preferredHeight: 24
-          Layout.preferredWidth: assistantLbl.implicitWidth + 14
+          Layout.preferredHeight: 28
+          Layout.preferredWidth: assistantRow.implicitWidth + 18
           radius: 8
           color: assistantMouse.containsMouse ? "#${c.base03}" : "#${c.base02}"
 
-          Text {
-            id: assistantLbl
+          RowLayout {
+            id: assistantRow
             anchors.centerIn: parent
-            text: "󰚩 Assistant"
-            color: "#${c.base0D}"
-            font.family: "${fontName}"
-            font.pixelSize: 11
-            font.bold: true
+            spacing: 6
+
+            Text {
+              text: "󰚩"
+              color: "#${c.base0D}"
+              font.family: "${fontName}"
+              font.pixelSize: 15
+            }
+
+            Text {
+              text: "Assistant"
+              color: "#${c.base0D}"
+              font.family: "${fontName}"
+              font.pixelSize: 12
+              font.bold: true
+            }
           }
 
           MouseArea {
@@ -201,32 +212,6 @@ in
               root.closePopups();
               mainScope.launchAiAssistant();
             }
-          }
-        }
-
-        // Toggle special:magic workspace
-        Rectangle {
-          Layout.preferredHeight: 24
-          Layout.preferredWidth: magicLbl.implicitWidth + 14
-          radius: 8
-          color: magicMouse.containsMouse ? "#${c.base03}" : "#${c.base02}"
-
-          Text {
-            id: magicLbl
-            anchors.centerIn: parent
-            text: "󱂬 Magic"
-            color: "#${c.base0D}"
-            font.family: "${fontName}"
-            font.pixelSize: 11
-            font.bold: true
-          }
-
-          MouseArea {
-            id: magicMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: mainScope.toggleAiMagicWorkspace()
           }
         }
       }
