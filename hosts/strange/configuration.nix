@@ -185,4 +185,10 @@
   # Fingerprint reader - END
   # ########################
 
+  # Third-party SicOS-Bar AI Stack widget
+  programs.sicos.hyprland.bar = {
+    widgets.aiStack.module = ../../home-manager/desktop/hyprland/quickshell/widgets/ai-stack.nix;
+    left = [ "system" "aiStack" "sysinfo" "workspaces" ];
+  };
+
 }
