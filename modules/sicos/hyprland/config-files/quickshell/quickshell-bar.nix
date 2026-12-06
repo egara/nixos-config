@@ -23,30 +23,146 @@ let
   targetOsd = import ./components/targetosd.nix { inherit config lib pkgs c fontName; };
 
   # Normalize string-only or attrset widget definitions into a uniform shape
-  normalizeWidget = val:
-    if builtins.isString val then
-      { widget = val; popup = ""; scope = ""; imports = []; }
-    else
-      {
-        widget = val.widget or "";
-        popup = val.popup or "";
-        scope = val.scope or "";
-        imports = val.imports or [];
+  normalizeWidget = name: val:
+    let
+      qmlId = lib.replaceStrings [ "-" "." " " ] [ "_" "_" "_" ] name;
+      base =
+        if builtins.isString val then
+          { widget = val; popup = ""; popupContent = ""; popupWidth = 260; popupHeight = 160; openOnHover = true; needsKeyboard = false; scope = ""; imports = []; }
+        else
+          {
+            widget = val.widget or "";
+            popup = val.popup or "";
+            popupContent = val.popupContent or "";
+            popupWidth = val.popupWidth or 260;
+            popupHeight = val.popupHeight or 160;
+            openOnHover = val.openOnHover or true;
+            needsKeyboard = val.needsKeyboard or false;
+            scope = val.scope or "";
+            imports = val.imports or [];
+          };
+      hasManagedPopup = base.popup == "" && base.popupContent != "";
+      wrappedWidget =
+        if !hasManagedPopup then base.widget
+        else ''
+          RowLayout {
+              id: managedWrapper_${qmlId}
+              spacing: 0
+              Layout.alignment: Qt.AlignVCenter
+
+              ${base.widget}
+
+              HoverHandler {
+                  onHoveredChanged: {
+                      if (hovered) {
+                          root.setHoverState("_hoveredWidgets", "${name}", true);
+                          managedCloseTimer_${qmlId}.stop();
+                          ${lib.optionalString base.openOnHover "managedOpenTimer_${qmlId}.start();"}
+                      } else {
+                          root.setHoverState("_hoveredWidgets", "${name}", false);
+                          ${lib.optionalString base.openOnHover "managedOpenTimer_${qmlId}.stop();"}
+                          managedCloseTimer_${qmlId}.start();
+                      }
+                  }
+              }
+
+              ${lib.optionalString base.openOnHover ''
+              Timer {
+                  id: managedOpenTimer_${qmlId}
+                  interval: 200
+                  repeat: false
+                  onTriggered: root.openPopup("${name}", ${if base.needsKeyboard then "true" else "false"})
+              }
+              ''}
+
+              Timer {
+                  id: managedCloseTimer_${qmlId}
+                  interval: 400
+                  repeat: false
+                  onTriggered: if (!root.isManagedHovering("${name}")) root.closePopup("${name}")
+              }
+          }
+        '';
+      managedPopup =
+        if !hasManagedPopup then base.popup
+        else ''
+          PopupWindow {
+              id: managedPopup_${qmlId}
+              anchor.item: managedWrapper_${qmlId}
+              anchor.edges: Edges.Bottom
+              anchor.gravity: Edges.Bottom
+              visible: root.activePopup === "${name}" || managedPopupContent_${qmlId}.opacity > 0
+              implicitWidth: ${toString base.popupWidth}
+              implicitHeight: ${toString base.popupHeight}
+              color: "transparent"
+
+              HyprlandFocusGrab {
+                  active: root.activePopup === "${name}"
+                  windows: [managedPopup_${qmlId}, root]
+                  onCleared: root.closePopup("${name}")
+              }
+
+              Item {
+                  id: managedPopupContent_${qmlId}
+                  width: parent.width
+                  height: parent.height
+                  opacity: root.activePopup === "${name}" ? 1 : 0
+                  y: root.activePopup === "${name}" ? 0 : -20
+
+                  Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                  Behavior on y { NumberAnimation { duration: 250; easing.type: Easing.OutBack } }
+
+                  Rectangle {
+                      anchors.fill: parent
+                      anchors.topMargin: 10
+                      radius: 16
+                      color: "#F0${c.base01}"
+                      border.color: "#${c.base02}"
+                      border.width: 1
+
+                      ${base.popupContent}
+                  }
+
+                  HoverHandler {
+                      onHoveredChanged: {
+                          if (hovered) {
+                              root.setHoverState("_hoveredPopups", "${name}", true);
+                              managedPopupCloseTimer_${qmlId}.stop();
+                          } else {
+                              root.setHoverState("_hoveredPopups", "${name}", false);
+                              managedPopupCloseTimer_${qmlId}.start();
+                          }
+                      }
+                  }
+
+                  Timer {
+                      id: managedPopupCloseTimer_${qmlId}
+                      interval: 400
+                      repeat: false
+                      onTriggered: if (!root.isManagedHovering("${name}")) root.closePopup("${name}")
+                  }
+              }
+          }
+        '';
+    in
+      base // {
+        widget = wrappedWidget;
+        popup = managedPopup;
       };
 
   builtinWidgets = {
-    system = normalizeWidget system;
-    sysinfo = normalizeWidget sysinfo;
-    workspaces = normalizeWidget workspaces;
-    clock = normalizeWidget clock;
-    tray = normalizeWidget tray;
-    wallpaper = normalizeWidget wallpaper;
-    battery = normalizeWidget battery;
-    misc = normalizeWidget misc;
-    controlcenter = normalizeWidget controlcenter;
+    system = normalizeWidget "system" system;
+    sysinfo = normalizeWidget "sysinfo" sysinfo;
+    workspaces = normalizeWidget "workspaces" workspaces;
+    clock = normalizeWidget "clock" clock;
+    tray = normalizeWidget "tray" tray;
+    wallpaper = normalizeWidget "wallpaper" wallpaper;
+    battery = normalizeWidget "battery" battery;
+    misc = normalizeWidget "misc" misc;
+    controlcenter = normalizeWidget "controlcenter" controlcenter;
   };
 
-  resolveCustomWidget = _name: w:
+  resolveCustomWidget = name: w:
     let
       raw =
         if w.module != null then
@@ -56,10 +172,10 @@ let
             loaded { inherit config lib pkgs c fontName; }
         else
           {
-            inherit (w) widget popup scope imports;
+            inherit (w) widget popup popupContent popupWidth popupHeight openOnHover needsKeyboard scope imports;
           };
     in
-      normalizeWidget raw;
+      normalizeWidget name raw;
 
   customWidgets = lib.mapAttrs resolveCustomWidget barCfg.widgets;
   allWidgets = builtinWidgets // customWidgets;
@@ -532,6 +648,20 @@ PanelWindow {
         } else {
             root.openPopup(id, needsKeyboard);
         }
+    }
+
+    // Shared hover state for managed third-party popups
+    property var _hoveredWidgets: ({})
+    property var _hoveredPopups: ({})
+
+    function setHoverState(mapName, id, state) {
+        let next = Object.assign({}, root[mapName]);
+        next[id] = state;
+        root[mapName] = next;
+    }
+
+    function isManagedHovering(id) {
+        return Boolean(root._hoveredWidgets[id]) || Boolean(root._hoveredPopups[id]);
     }
 
     // Per-widget hover and anchor state for built-in popups

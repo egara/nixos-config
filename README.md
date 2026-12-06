@@ -266,9 +266,14 @@ Each entry in `programs.sicos.hyprland.bar.widgets.<name>` accepts the following
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `module` | `nullOr (path \| function)` | `null` | Path to a `.nix` component file or a Nix function `{ config, lib, pkgs, c, fontName }: ...` returning either a QML string or `{ widget, popup ? "", scope ? "", imports ? [] }`. |
+| `module` | `nullOr (path \| function)` | `null` | Path to a `.nix` component file or a Nix function `{ config, lib, pkgs, c, fontName }: ...` returning either a QML string or `{ widget, popupContent ? "", popupWidth ? 260, popupHeight ? 160, openOnHover ? true, needsKeyboard ? false, popup ? "", scope ? "", imports ? [] }`. |
 | `widget` | `str` | `""` | Inline QML item placed inside the bar's `RowLayout` (used when `module` is `null`). |
-| `popup` | `str` | `""` | Inline QML `PopupWindow` (or sibling element inside `root`) (used when `module` is `null`). |
+| `popupContent` | `str` | `""` | **(Recommended)** Managed popup body QML. SicOS-Bar automatically wraps it in a `PopupWindow` with hover-to-open (`200ms`) / hover-to-close (`400ms`), `HyprlandFocusGrab`, Stylix card styling, and SicOS animations. |
+| `popupWidth` | `int` | `260` | Width in pixels for the managed popup. |
+| `popupHeight` | `int` | `160` | Height in pixels for the managed popup. |
+| `openOnHover` | `bool` | `true` | Whether hovering the bar widget automatically opens its managed popup. |
+| `needsKeyboard` | `bool` | `false` | Whether the managed popup requires `WlrKeyboardFocus.OnDemand`. |
+| `popup` | `str` | `""` | Raw QML `PopupWindow` (or sibling element inside `root`) for advanced cases where you want full manual control instead of `popupContent`. |
 | `scope` | `str` | `""` | Optional QML declarations injected into `mainScope` (shared across all monitors, e.g. `Process`, `Timer`, or global properties). |
 | `imports` | `listOf str` | `[]` | Extra QML `import` lines (e.g. `''import QtQuick.Controls''`), deduplicated automatically. |
 
@@ -277,6 +282,18 @@ If `module` is provided, it receives the exact same arguments as SicOS's built-i
 - `c`: `config.lib.stylix.colors` (Base16 hex strings without `#`, e.g. `#${c.base00}` to `#${c.base0F}`, or with alpha like `#CC${c.base01}`).
 - `fontName`: `config.stylix.fonts.monospace.name` (use `font.family: "${fontName}"`).
 - `pkgs`, `lib`, `config`: Home Manager's `pkgs`, `lib`, and `config` (useful for referencing Nix store binaries like `${pkgs.curl}/bin/curl`).
+
+#### Stylix Look & Feel Cheat Sheet
+
+To match SicOS-Bar's built-in aesthetic across both dark and light themes:
+
+| Element | Recommended Values |
+| --- | --- |
+| **Bar Pill Geometry** | `Layout.preferredHeight: 32`, `radius: 12`, horizontal padding `+ 20` |
+| **Pill Background** | Normal `#CC${c.base01}`, Hover `#${c.base03}`, Active `#E6${c.base02}` |
+| **Text & Icons** | Primary `#${c.base05}`, Muted `#${c.base04}`, Font `font.family: "${fontName}"` |
+| **Semantic Accents** | Accent `#${c.base0D}`, Success `#${c.base0B}`, Warning `#${c.base0A}`, Error `#${c.base08}` |
+| **Managed Popup Card** | Provided automatically (`#F0${c.base01}`, `radius: 16`, border `#${c.base02}`) |
 
 ### 3. QML Runtime Contract & Available APIs
 
@@ -329,7 +346,7 @@ programs.sicos.hyprland.bar = {
 };
 ```
 
-#### Example B: Standalone Component File with Popup & Global `Process`
+#### Example B: Standalone Component File with Managed Hover Popup & Global `Timer`
 
 Create `my-widgets/pomodoro.nix`:
 
@@ -356,71 +373,60 @@ Create `my-widgets/pomodoro.nix`:
     }
   '';
 
-  # PopupWindow anchored to the bar using the unified activePopup API
-  popup = ''
-    PopupWindow {
-      id: pomodoroPopup
-      anchor.window: root
-      anchor.rect.x: root.width - 10
-      anchor.rect.y: root.height
-      anchor.rect.width: 1
-      anchor.rect.height: 1
-      anchor.edges: Edges.Bottom | Edges.Right
-      visible: root.activePopup === "pomodoro"
-      implicitWidth: 220
-      implicitHeight: 110
-      color: "transparent"
+  # Managed popup: SicOS-Bar wraps this in a PopupWindow with hover-to-open/close,
+  # HyprlandFocusGrab, animations, and Stylix card styling automatically.
+  popupWidth = 240;
+  popupHeight = 130;
+  popupContent = ''
+    ColumnLayout {
+      anchors.centerIn: parent
+      spacing: 12
 
-      HyprlandFocusGrab {
-        active: root.activePopup === "pomodoro"
-        windows: [pomodoroPopup, root]
-        onCleared: root.closePopup("pomodoro")
+      Text {
+        Layout.alignment: Qt.AlignHCenter
+        text: "Pomodoro Timer"
+        color: "#${c.base05}"
+        font.family: "${fontName}"
+        font.pixelSize: 14
+        font.bold: true
       }
 
-      Rectangle {
-        anchors.fill: parent
-        radius: 16
-        color: "#F0${c.base00}"
-        border.color: "#${c.base02}"
-        border.width: 1
+      RowLayout {
+        Layout.alignment: Qt.AlignHCenter
+        spacing: 10
 
-        RowLayout {
-          anchors.centerIn: parent
-          spacing: 12
-
-          Rectangle {
-            width: 80; height: 34; radius: 12
-            color: "#${c.base0D}"
-            Text {
-              anchors.centerIn: parent
-              text: mainScope.pomodoroRunning ? "Pause" : "Start"
-              color: "#${c.base00}"
-              font.family: "${fontName}"
-              font.bold: true
-            }
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
-              onClicked: mainScope.pomodoroRunning = !mainScope.pomodoroRunning
-            }
+        Rectangle {
+          width: 84; height: 34; radius: 12
+          color: "#${c.base0D}"
+          Text {
+            anchors.centerIn: parent
+            text: mainScope.pomodoroRunning ? "Pause" : "Start"
+            color: "#${c.base00}"
+            font.family: "${fontName}"
+            font.bold: true
           }
+          MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: mainScope.pomodoroRunning = !mainScope.pomodoroRunning
+          }
+        }
 
-          Rectangle {
-            width: 80; height: 34; radius: 12
-            color: "#${c.base02}"
-            Text {
-              anchors.centerIn: parent
-              text: "Reset"
-              color: "#${c.base05}"
-              font.family: "${fontName}"
-            }
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
-              onClicked: {
-                mainScope.pomodoroRunning = false;
-                mainScope.pomodoroSeconds = 1500;
-              }
+        Rectangle {
+          width: 84; height: 34; radius: 12
+          color: "#${c.base02}"
+          Text {
+            anchors.centerIn: parent
+            text: "Reset"
+            color: "#${c.base05}"
+            font.family: "${fontName}"
+          }
+          MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+              mainScope.pomodoroRunning = false;
+              mainScope.pomodoroSeconds = 1500;
             }
           }
         }
@@ -434,7 +440,7 @@ Create `my-widgets/pomodoro.nix`:
       Layout.preferredHeight: 32
       Layout.preferredWidth: pomoText.implicitWidth + 20
       radius: 12
-      color: hoverPomo.hovered ? "#${c.base03}" : (root.activePopup === "pomodoro" ? "#E6${c.base02}" : "#CC${c.base01}")
+      color: (root.activePopup === "pomodoro") ? "#E6${c.base02}" : "#CC${c.base01}"
 
       Text {
         id: pomoText
@@ -442,15 +448,13 @@ Create `my-widgets/pomodoro.nix`:
         text: {
           let m = Math.floor(mainScope.pomodoroSeconds / 60);
           let s = mainScope.pomodoroSeconds % 60;
-          return " " + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+          return "󰔛 " + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
         }
         color: mainScope.pomodoroRunning ? "#${c.base0B}" : "#${c.base05}"
         font.family: "${fontName}"
         font.pixelSize: 13
         font.bold: true
       }
-
-      HoverHandler { id: hoverPomo }
 
       MouseArea {
         anchors.fill: parent

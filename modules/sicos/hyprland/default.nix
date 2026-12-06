@@ -85,7 +85,32 @@ in
             popup = lib.mkOption {
               type = lib.types.str;
               default = "";
-              description = "Inline QML string for the widget's PopupWindow (used when `module` is null).";
+              description = "Raw QML string for a custom PopupWindow (used when `module` is null).";
+            };
+            popupContent = lib.mkOption {
+              type = lib.types.str;
+              default = "";
+              description = "Managed popup body QML, automatically wrapped by SicOS-Bar with hover-to-open/close, Stylix card styling, animations, and HyprlandFocusGrab.";
+            };
+            popupWidth = lib.mkOption {
+              type = lib.types.int;
+              default = 260;
+              description = "Width in pixels for the managed popup.";
+            };
+            popupHeight = lib.mkOption {
+              type = lib.types.int;
+              default = 160;
+              description = "Height in pixels for the managed popup.";
+            };
+            openOnHover = lib.mkOption {
+              type = lib.types.bool;
+              default = true;
+              description = "Whether hovering the bar widget automatically opens its managed popup.";
+            };
+            needsKeyboard = lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+              description = "Whether the managed popup requires WlrKeyboardFocus.OnDemand.";
             };
             scope = lib.mkOption {
               type = lib.types.str;
