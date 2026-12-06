@@ -16,6 +16,11 @@ in
     property int aiAutoCtx: 8192
     property int aiEffectiveCtx: 8192
 
+    property bool aiPresetFlm: true
+    property bool aiPresetScayle: false
+    property bool aiPresetDocker: true
+    property bool aiPresetActive: false
+
     property string aiExecMethod: "Distrobox"
     property string aiModel: ""
     property string aiCtxMode: "auto"
@@ -34,6 +39,11 @@ in
       try {
         let data = JSON.parse(trimmed);
         if (data.config) {
+          if (data.config.preset) {
+            mainScope.aiPresetFlm = Boolean(data.config.preset.flm);
+            mainScope.aiPresetScayle = Boolean(data.config.preset.scayle);
+            mainScope.aiPresetDocker = Boolean(data.config.preset.docker);
+          }
           if (data.config.flm) {
             mainScope.aiExecMethod = data.config.flm.execMethod || "Distrobox";
             mainScope.aiModel = data.config.flm.model || "";
@@ -50,6 +60,7 @@ in
           mainScope.aiFlmRunning = Boolean(data.status.flmRunning);
           mainScope.aiScayleRunning = Boolean(data.status.scayleRunning);
           mainScope.aiDockerRunning = Boolean(data.status.dockerRunning);
+          mainScope.aiPresetActive = Boolean(data.status.presetActive);
           mainScope.aiDockerRunningServices = data.status.dockerRunningServices || [];
           mainScope.aiDockerAvailableServices = data.status.dockerAvailableServices || [];
           mainScope.aiFlmModels = data.status.flmModels || [];
@@ -72,6 +83,13 @@ in
       if (aiActionProc.running) return;
       mainScope.aiBusy = true;
       aiActionProc.command = ["${pythonBin}", "${aiCtlScript}", "toggle", target];
+      aiActionProc.running = true;
+    }
+
+    function applyAiPreset() {
+      if (aiActionProc.running) return;
+      mainScope.aiBusy = true;
+      aiActionProc.command = ["${pythonBin}", "${aiCtlScript}", "apply"];
       aiActionProc.running = true;
     }
 
@@ -173,6 +191,47 @@ in
           font.family: "${fontName}"
           font.pixelSize: 18
           Layout.fillWidth: true
+        }
+
+        // Quick-apply saved preset
+        Rectangle {
+          Layout.preferredHeight: 28
+          Layout.preferredWidth: applyRow.implicitWidth + 18
+          radius: 8
+          color: mainScope.aiPresetActive ? "#33${c.base0D}" : (applyMouse.containsMouse ? "#${c.base03}" : "#${c.base02}")
+          border.width: mainScope.aiPresetActive ? 1 : 0
+          border.color: "#${c.base0D}"
+          opacity: mainScope.aiBusy ? 0.5 : 1.0
+
+          RowLayout {
+            id: applyRow
+            anchors.centerIn: parent
+            spacing: 6
+
+            Text {
+              text: "󰐊"
+              color: mainScope.aiPresetActive ? "#${c.base0D}" : "#${c.base05}"
+              font.family: "${fontName}"
+              font.pixelSize: 15
+            }
+
+            Text {
+              text: "Apply"
+              color: mainScope.aiPresetActive ? "#${c.base0D}" : "#${c.base05}"
+              font.family: "${fontName}"
+              font.pixelSize: 12
+              font.bold: true
+            }
+          }
+
+          MouseArea {
+            id: applyMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            enabled: !mainScope.aiBusy
+            cursorShape: Qt.PointingHandCursor
+            onClicked: mainScope.applyAiPreset()
+          }
         }
 
         // Launch AI Desktop Assistant (Caffeine-style icon + label button)
@@ -534,6 +593,95 @@ in
           id: configCol
           width: parent.width
           spacing: 10
+
+          // Quick Apply preset targets
+          Text {
+            text: "Quick Apply Targets"
+            color: "#${c.base05}"
+            font.family: "${fontName}"
+            font.pixelSize: 12
+            font.bold: true
+          }
+
+          RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+
+            Rectangle {
+              Layout.fillWidth: true
+              Layout.preferredHeight: 28
+              radius: 8
+              color: mainScope.aiPresetFlm ? "#${c.base0D}" : "#${c.base02}"
+
+              Text {
+                anchors.centerIn: parent
+                text: (mainScope.aiPresetFlm ? "✓ " : "") + "FLM"
+                color: mainScope.aiPresetFlm ? "#${c.base00}" : "#${c.base05}"
+                font.family: "${fontName}"
+                font.pixelSize: 11
+                font.bold: mainScope.aiPresetFlm
+              }
+
+              MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                  mainScope.aiPresetFlm = !mainScope.aiPresetFlm;
+                  mainScope.setAiConfig({ preset: { flm: mainScope.aiPresetFlm } });
+                }
+              }
+            }
+
+            Rectangle {
+              Layout.fillWidth: true
+              Layout.preferredHeight: 28
+              radius: 8
+              color: mainScope.aiPresetScayle ? "#${c.base0D}" : "#${c.base02}"
+
+              Text {
+                anchors.centerIn: parent
+                text: (mainScope.aiPresetScayle ? "✓ " : "") + "SCAYLE"
+                color: mainScope.aiPresetScayle ? "#${c.base00}" : "#${c.base05}"
+                font.family: "${fontName}"
+                font.pixelSize: 11
+                font.bold: mainScope.aiPresetScayle
+              }
+
+              MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                  mainScope.aiPresetScayle = !mainScope.aiPresetScayle;
+                  mainScope.setAiConfig({ preset: { scayle: mainScope.aiPresetScayle } });
+                }
+              }
+            }
+
+            Rectangle {
+              Layout.fillWidth: true
+              Layout.preferredHeight: 28
+              radius: 8
+              color: mainScope.aiPresetDocker ? "#${c.base0D}" : "#${c.base02}"
+
+              Text {
+                anchors.centerIn: parent
+                text: (mainScope.aiPresetDocker ? "✓ " : "") + "Docker"
+                color: mainScope.aiPresetDocker ? "#${c.base00}" : "#${c.base05}"
+                font.family: "${fontName}"
+                font.pixelSize: 11
+                font.bold: mainScope.aiPresetDocker
+              }
+
+              MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                  mainScope.aiPresetDocker = !mainScope.aiPresetDocker;
+                  mainScope.setAiConfig({ preset: { docker: mainScope.aiPresetDocker } });
+                }
+              }
+            }
+          }
 
           // Execution method
           Text {

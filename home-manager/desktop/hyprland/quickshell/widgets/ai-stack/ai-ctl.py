@@ -16,6 +16,11 @@ CONFIG_PATH = CONFIG_DIR / "config.json"
 MODELS_CACHE_PATH = CONFIG_DIR / "models_cache.json"
 
 DEFAULT_CONFIG = {
+    "preset": {
+        "flm": True,
+        "scayle": False,
+        "docker": True,
+    },
     "flm": {
         "execMethod": "Distrobox",
         "model": "",
@@ -242,12 +247,27 @@ def build_state(refresh_models: bool = False) -> dict:
     docker_dir = expand_path(cfg.get("dockerDir", DEFAULT_CONFIG["dockerDir"]))
     docker_avail, docker_running = get_docker_services(docker_dir)
 
+    flm_running = is_process_running(FLM_PATTERN)
+    scayle_running = is_process_running(SCAYLE_PATTERN)
+    preset = cfg.get("preset", DEFAULT_CONFIG["preset"])
+    selected_docker = cfg.get("docker", {}).get("services", [])
+    docker_preset_ok = (not preset.get("docker")) or (
+        len(selected_docker) > 0 and all(s in docker_running for s in selected_docker)
+    )
+    preset_active = (
+        (not preset.get("flm") or flm_running)
+        and (not preset.get("scayle") or scayle_running)
+        and docker_preset_ok
+        and (preset.get("flm") or preset.get("scayle") or (preset.get("docker") and len(selected_docker) > 0))
+    )
+
     return {
         "config": cfg,
         "status": {
-            "flmRunning": is_process_running(FLM_PATTERN),
-            "scayleRunning": is_process_running(SCAYLE_PATTERN),
+            "flmRunning": flm_running,
+            "scayleRunning": scayle_running,
             "dockerRunning": len(docker_running) > 0,
+            "presetActive": bool(preset_active),
             "dockerRunningServices": docker_running,
             "dockerAvailableServices": docker_avail,
             "flmModels": models,
@@ -349,6 +369,41 @@ def toggle_docker(cfg: dict) -> None:
     )
 
 
+def apply_preset(cfg: dict) -> None:
+    """Reconcile FLM, SCAYLE, and Docker services to match the saved preset."""
+    preset = cfg.get("preset", DEFAULT_CONFIG["preset"])
+
+    want_flm = bool(preset.get("flm"))
+    if want_flm != is_process_running(FLM_PATTERN):
+        toggle_flm(cfg)
+
+    want_scayle = bool(preset.get("scayle"))
+    if want_scayle != is_process_running(SCAYLE_PATTERN):
+        toggle_scayle(cfg)
+
+    docker_dir = expand_path(cfg.get("dockerDir", DEFAULT_CONFIG["dockerDir"]))
+    if docker_dir.is_dir():
+        _, running = get_docker_services(docker_dir)
+        selected = cfg.get("docker", {}).get("services", [])
+        want_docker = bool(preset.get("docker")) and len(selected) > 0
+        if want_docker:
+            missing = [s for s in selected if s not in running]
+            if missing:
+                subprocess.run(
+                    ["docker", "compose", "up", "-d"] + selected,
+                    cwd=docker_dir,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+        elif running:
+            subprocess.run(
+                ["docker", "compose", "down"],
+                cwd=docker_dir,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+
+
 def main() -> int:
     args = sys.argv[1:]
     if not args:
@@ -382,6 +437,12 @@ def main() -> int:
             toggle_scayle(cfg)
         elif target == "docker":
             toggle_docker(cfg)
+        print(json.dumps(build_state(refresh_models=False)))
+        return 0
+
+    if cmd == "apply":
+        cfg = load_config()
+        apply_preset(cfg)
         print(json.dumps(build_state(refresh_models=False)))
         return 0
 
