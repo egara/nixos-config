@@ -358,6 +358,13 @@
     openssh = {
       enable = true;
     };
+
+    # Userspace OOM killer to prevent system freezes under heavy memory pressure
+    earlyoom = {
+      enable = true;
+      freeMemThreshold = 1;
+      freeSwapThreshold = 90;
+    };
   };
 
   # Preventing xterm emulator to be installed
