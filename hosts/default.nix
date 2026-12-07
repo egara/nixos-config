@@ -94,7 +94,7 @@ let
           config = lib.mkIf (host.desktop == "hyprland") (
             let
               themeMode = "dark";
-              themeScheme = "tokyo-city-dark";
+              themeScheme = "onedark-dark";
               themeFontSize = 11;
             in
             {

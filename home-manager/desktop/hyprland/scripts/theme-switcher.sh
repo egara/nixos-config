@@ -61,7 +61,7 @@ while [[ $# -gt 0 ]]; do
       echo "       $0 --size <font_size>"
       echo "       $0 --theme [light|dark] [--scheme <scheme>] [--size <font_size>]"
       echo "       $0 --get-size"
-      echo "Available schemes: catppuccin-mocha, equilibrium-light, everforest, gruvbox-dark, gruvbox-light-soft"
+      echo "Available schemes: ayu-dark, catppuccin-mocha, equilibrium-light, everforest, gruvbox-dark, gruvbox-light-soft, onedark-dark, tokyo-city-dark"
       exit 0
       ;;
     *)
@@ -116,7 +116,7 @@ if [ -z "$THEME" ] && [ -z "$SCHEME" ] && [ -z "$FONT_SIZE" ]; then
   echo "       $0 --size <font_size>"
   echo "       $0 --theme [light|dark] [--scheme <scheme>] [--size <font_size>]"
   echo "       $0 --get-size"
-  echo "Available schemes: catppuccin-mocha, equilibrium-light, everforest, gruvbox-dark, gruvbox-light-soft"
+  echo "Available schemes: ayu-dark, catppuccin-mocha, equilibrium-light, everforest, gruvbox-dark, gruvbox-light-soft, onedark-dark, tokyo-city-dark"
   exit 1
 fi
 
