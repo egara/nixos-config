@@ -20,6 +20,9 @@ ASR_WHISPER = "whisper-v3:turbo"
 ASR_R2T2 = "r2t2:1.7b"
 ASR_ONLY_MODEL = "__asr_only__"
 
+DECISION_NONE = "none"
+DECISION_DEFAULT = "d3:edge"
+
 DEFAULT_CONFIG = {
     "preset": {
         "flm": True,
@@ -31,7 +34,7 @@ DEFAULT_CONFIG = {
         "model": "",
         "ctxMode": "auto",
         "customCtx": 32768,
-        "decision": False,
+        "decision": DECISION_NONE,
         "asr": ASR_NONE,
     },
     "docker": {
@@ -66,6 +69,15 @@ def normalize_asr(value: object) -> str:
     return str(value)
 
 
+def normalize_decision(value: object) -> str:
+    """Normalize decision model config values (including legacy booleans) to model ID or 'none'."""
+    if value is True:
+        return DECISION_DEFAULT
+    if not value or value == DECISION_NONE:
+        return DECISION_NONE
+    return str(value)
+
+
 def load_config() -> dict:
     """Load persisted configuration from ~/.config/sicos/ai/config.json."""
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
@@ -75,6 +87,7 @@ def load_config() -> dict:
                 data = json.load(f)
             if isinstance(data, dict):
                 merged = deep_merge(DEFAULT_CONFIG, data)
+                merged["flm"]["decision"] = normalize_decision(merged["flm"].get("decision"))
                 merged["flm"]["asr"] = normalize_asr(merged["flm"].get("asr"))
                 return merged
         except Exception:
@@ -284,6 +297,7 @@ def build_state(refresh_models: bool = False) -> dict:
     flm_running = is_process_running(FLM_PATTERN)
     scayle_running = is_process_running(SCAYLE_PATTERN)
     preset_active = is_preset_active(cfg, flm_running, scayle_running, docker_running)
+    decision_models = [m for m in models if m.startswith("d3:")]
 
     return {
         "config": cfg,
@@ -295,6 +309,7 @@ def build_state(refresh_models: bool = False) -> dict:
             "dockerRunningServices": docker_running,
             "dockerAvailableServices": docker_avail,
             "flmModels": models,
+            "flmDecisionModels": decision_models,
             "totalRamGb": total_ram,
             "autoCtx": calculate_auto_ctx(flm_cfg.get("model", ""), total_ram),
             "effectiveCtx": resolve_ctx_len(flm_cfg, total_ram),
@@ -331,8 +346,9 @@ def toggle_flm(cfg: dict) -> None:
 
         ctx_len = resolve_ctx_len(flm_cfg, get_total_ram_gb())
         extra_flags = []
-        if flm_cfg.get("decision"):
-            extra_flags.extend(["--decision", "d3:edge"])
+        decision_model = normalize_decision(flm_cfg.get("decision"))
+        if decision_model != DECISION_NONE:
+            extra_flags.extend(["--decision", decision_model])
         if asr_model != ASR_NONE:
             extra_flags.extend(["--asr", asr_model])
 
@@ -474,6 +490,7 @@ def main() -> int:
         patch = json.loads(args[1])
         cfg = load_config()
         updated = deep_merge(cfg, patch)
+        updated["flm"]["decision"] = normalize_decision(updated["flm"].get("decision"))
         updated["flm"]["asr"] = normalize_asr(updated["flm"].get("asr"))
         save_config(updated)
         print(json.dumps(build_state(refresh_models=False)))

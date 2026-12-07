@@ -12,6 +12,7 @@ in
     property var aiDockerRunningServices: []
     property var aiDockerAvailableServices: []
     property var aiFlmModels: []
+    property var aiFlmDecisionModels: []
     property int aiTotalRamGb: 0
     property int aiAutoCtx: 8192
     property int aiEffectiveCtx: 8192
@@ -25,7 +26,7 @@ in
     property string aiModel: ""
     property string aiCtxMode: "auto"
     property int aiCustomCtx: 32768
-    property bool aiDecision: false
+    property string aiDecision: "none"
     property string aiAsr: "none"
     property var aiDockerSelected: []
 
@@ -55,7 +56,14 @@ in
             mainScope.aiModel = data.config.flm.model || "";
             mainScope.aiCtxMode = String(data.config.flm.ctxMode || "auto");
             mainScope.aiCustomCtx = Number(data.config.flm.customCtx || 32768);
-            mainScope.aiDecision = Boolean(data.config.flm.decision);
+            let rawDecision = data.config.flm.decision;
+            if (rawDecision === true) {
+              mainScope.aiDecision = "d3:edge";
+            } else if (!rawDecision || rawDecision === "none") {
+              mainScope.aiDecision = "none";
+            } else {
+              mainScope.aiDecision = String(rawDecision);
+            }
             let rawAsr = data.config.flm.asr;
             if (rawAsr === true) {
               mainScope.aiAsr = "whisper-v3:turbo";
@@ -77,6 +85,7 @@ in
           mainScope.aiDockerRunningServices = data.status.dockerRunningServices || [];
           mainScope.aiDockerAvailableServices = data.status.dockerAvailableServices || [];
           mainScope.aiFlmModels = data.status.flmModels || [];
+          mainScope.aiFlmDecisionModels = data.status.flmDecisionModels || [];
           mainScope.aiTotalRamGb = Number(data.status.totalRamGb || 0);
           mainScope.aiAutoCtx = Number(data.status.autoCtx || 8192);
           mainScope.aiEffectiveCtx = Number(data.status.effectiveCtx || 8192);
@@ -388,7 +397,8 @@ in
                   if (mainScope.aiModel === "__asr_only__") {
                     return "Standalone" + (asrTxt ? " · " + asrTxt : "");
                   }
-                  return "ctx " + mainScope.aiEffectiveCtx + (mainScope.aiDecision ? " · d3:edge" : "") + (asrTxt ? " · " + asrTxt : "");
+                  let decTxt = (mainScope.aiDecision && mainScope.aiDecision !== "none") ? mainScope.aiDecision : "";
+                  return "ctx " + mainScope.aiEffectiveCtx + (decTxt ? " · " + decTxt : "") + (asrTxt ? " · " + asrTxt : "");
                 }
                 color: "#${c.base04}"
                 font.family: "${fontName}"
@@ -852,9 +862,9 @@ in
             }
           }
 
-          // Additional FLM models
+          // Decision model selector (None / installed d3:* models)
           Text {
-            text: "Additional Models"
+            text: "Decision Model"
             color: "#${c.base05}"
             font.family: "${fontName}"
             font.pixelSize: 12
@@ -862,28 +872,41 @@ in
             visible: mainScope.aiModel !== "__asr_only__"
           }
 
-          Rectangle {
+          Flow {
             Layout.fillWidth: true
-            Layout.preferredHeight: 28
-            radius: 8
-            color: mainScope.aiDecision ? "#${c.base0D}" : "#${c.base02}"
+            spacing: 6
             visible: mainScope.aiModel !== "__asr_only__"
 
-            Text {
-              anchors.centerIn: parent
-              text: (mainScope.aiDecision ? "✓ " : "") + "d3:edge (Decision)"
-              color: mainScope.aiDecision ? "#${c.base00}" : "#${c.base05}"
-              font.family: "${fontName}"
-              font.pixelSize: 11
-              font.bold: mainScope.aiDecision
-            }
+            Repeater {
+              model: ["none"].concat(mainScope.aiFlmDecisionModels)
 
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
-              onClicked: {
-                mainScope.aiDecision = !mainScope.aiDecision;
-                mainScope.setAiConfig({ flm: { decision: mainScope.aiDecision } });
+              Rectangle {
+                property bool isSelected: mainScope.aiDecision === modelData
+                width: decLbl.implicitWidth + 14
+                height: 26
+                radius: 8
+                color: isSelected ? "#${c.base0D}" : "#${c.base02}"
+
+                Text {
+                  id: decLbl
+                  anchors.centerIn: parent
+                  text: (parent.isSelected ? "✓ " : "") + (modelData === "none" ? "None" : modelData)
+                  color: parent.isSelected ? "#${c.base00}" : "#${c.base05}"
+                  font.family: "${fontName}"
+                  font.pixelSize: 11
+                  font.bold: parent.isSelected
+                }
+
+                MouseArea {
+                  anchors.fill: parent
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: {
+                    if (mainScope.aiDecision !== modelData) {
+                      mainScope.aiDecision = modelData;
+                      mainScope.setAiConfig({ flm: { decision: modelData } });
+                    }
+                  }
+                }
               }
             }
           }
