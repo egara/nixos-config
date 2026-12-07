@@ -15,6 +15,11 @@ CONFIG_DIR = Path.home() / ".config" / "sicos" / "ai"
 CONFIG_PATH = CONFIG_DIR / "config.json"
 MODELS_CACHE_PATH = CONFIG_DIR / "models_cache.json"
 
+ASR_NONE = "none"
+ASR_WHISPER = "whisper-v3:turbo"
+ASR_R2T2 = "r2t2:1.7b"
+ASR_ONLY_MODEL = "__asr_only__"
+
 DEFAULT_CONFIG = {
     "preset": {
         "flm": True,
@@ -27,7 +32,7 @@ DEFAULT_CONFIG = {
         "ctxMode": "auto",
         "customCtx": 32768,
         "decision": False,
-        "asr": False,
+        "asr": ASR_NONE,
     },
     "docker": {
         "services": [],
@@ -52,6 +57,15 @@ def deep_merge(base: dict, override: dict) -> dict:
     return result
 
 
+def normalize_asr(value: object) -> str:
+    """Normalize ASR config values (including legacy booleans) to model ID or 'none'."""
+    if value is True:
+        return ASR_WHISPER
+    if not value or value == ASR_NONE:
+        return ASR_NONE
+    return str(value)
+
+
 def load_config() -> dict:
     """Load persisted configuration from ~/.config/sicos/ai/config.json."""
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
@@ -60,7 +74,9 @@ def load_config() -> dict:
             with CONFIG_PATH.open("r", encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, dict):
-                return deep_merge(DEFAULT_CONFIG, data)
+                merged = deep_merge(DEFAULT_CONFIG, data)
+                merged["flm"]["asr"] = normalize_asr(merged["flm"].get("asr"))
+                return merged
         except Exception:
             pass
     save_config(DEFAULT_CONFIG)
@@ -258,7 +274,7 @@ def build_state(refresh_models: bool = False) -> dict:
 
     # Auto-select first installed LLM if none is configured yet
     if not flm_cfg.get("model") and models:
-        preferred = [m for m in models if not m.startswith(("d3:", "whisper"))]
+        preferred = [m for m in models if not m.startswith(("d3:", "whisper", "r2t2"))]
         flm_cfg["model"] = preferred[0] if preferred else models[0]
         save_config(cfg)
 
@@ -297,22 +313,30 @@ def toggle_flm(cfg: dict) -> None:
     flm_cfg = cfg["flm"]
     exec_method = flm_cfg.get("execMethod", "Distrobox")
     model = flm_cfg.get("model", "")
-    if not model:
-        models = get_flm_models(exec_method, refresh=True)
-        if not models:
-            return
-        model = models[0]
-        flm_cfg["model"] = model
-        save_config(cfg)
+    asr_model = normalize_asr(flm_cfg.get("asr"))
 
-    ctx_len = resolve_ctx_len(flm_cfg, get_total_ram_gb())
-    extra_flags = []
-    if flm_cfg.get("decision"):
-        extra_flags.extend(["--decision", "d3:edge"])
-    if flm_cfg.get("asr"):
-        extra_flags.extend(["--asr", "1"])
+    if model == ASR_ONLY_MODEL:
+        if asr_model == ASR_NONE:
+            asr_model = ASR_R2T2
+        base_cmd = ["flm", "serve", "--pmode", "turbo", "--host", "0.0.0.0", "--asr", asr_model]
+    else:
+        if not model:
+            models = get_flm_models(exec_method, refresh=True)
+            if not models:
+                return
+            preferred = [m for m in models if not m.startswith(("d3:", "whisper", "r2t2"))]
+            model = preferred[0] if preferred else models[0]
+            flm_cfg["model"] = model
+            save_config(cfg)
 
-    base_cmd = ["flm", "serve", model, "--ctx-len", str(ctx_len), "--pmode", "turbo", "--host", "0.0.0.0"] + extra_flags
+        ctx_len = resolve_ctx_len(flm_cfg, get_total_ram_gb())
+        extra_flags = []
+        if flm_cfg.get("decision"):
+            extra_flags.extend(["--decision", "d3:edge"])
+        if asr_model != ASR_NONE:
+            extra_flags.extend(["--asr", asr_model])
+
+        base_cmd = ["flm", "serve", model, "--ctx-len", str(ctx_len), "--pmode", "turbo", "--host", "0.0.0.0"] + extra_flags
     if exec_method == "Distrobox":
         full_cmd = AI_BOX_CMD + base_cmd
     else:
@@ -450,6 +474,7 @@ def main() -> int:
         patch = json.loads(args[1])
         cfg = load_config()
         updated = deep_merge(cfg, patch)
+        updated["flm"]["asr"] = normalize_asr(updated["flm"].get("asr"))
         save_config(updated)
         print(json.dumps(build_state(refresh_models=False)))
         return 0

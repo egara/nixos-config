@@ -26,8 +26,14 @@ in
     property string aiCtxMode: "auto"
     property int aiCustomCtx: 32768
     property bool aiDecision: false
-    property bool aiAsr: false
+    property string aiAsr: "none"
     property var aiDockerSelected: []
+
+    function aiAsrLabel(asr) {
+      if (asr === "r2t2:1.7b") return "R2T2 (Streaming)";
+      if (asr === "whisper-v3:turbo") return "Whisper";
+      return "";
+    }
 
     property bool aiBusy: false
     property bool aiRefreshingModels: false
@@ -50,7 +56,14 @@ in
             mainScope.aiCtxMode = String(data.config.flm.ctxMode || "auto");
             mainScope.aiCustomCtx = Number(data.config.flm.customCtx || 32768);
             mainScope.aiDecision = Boolean(data.config.flm.decision);
-            mainScope.aiAsr = Boolean(data.config.flm.asr);
+            let rawAsr = data.config.flm.asr;
+            if (rawAsr === true) {
+              mainScope.aiAsr = "whisper-v3:turbo";
+            } else if (!rawAsr || rawAsr === "none") {
+              mainScope.aiAsr = "none";
+            } else {
+              mainScope.aiAsr = String(rawAsr);
+            }
           }
           if (data.config.docker && Array.isArray(data.config.docker.services)) {
             mainScope.aiDockerSelected = data.config.docker.services;
@@ -361,7 +374,7 @@ in
               Text {
                 Layout.fillWidth: true
                 elide: Text.ElideRight
-                text: mainScope.aiExecMethod + " · " + (mainScope.aiModel ? mainScope.aiModel : "No model")
+                text: mainScope.aiExecMethod + " · " + (mainScope.aiModel === "__asr_only__" ? "ASR only (no LLM)" : (mainScope.aiModel ? mainScope.aiModel : "No model"))
                 color: "#${c.base04}"
                 font.family: "${fontName}"
                 font.pixelSize: 11
@@ -370,7 +383,13 @@ in
               Text {
                 Layout.fillWidth: true
                 elide: Text.ElideRight
-                text: "ctx " + mainScope.aiEffectiveCtx + (mainScope.aiDecision ? " · d3:edge" : "") + (mainScope.aiAsr ? " · Whisper" : "")
+                text: {
+                  let asrTxt = mainScope.aiAsrLabel(mainScope.aiAsr);
+                  if (mainScope.aiModel === "__asr_only__") {
+                    return "Standalone" + (asrTxt ? " · " + asrTxt : "");
+                  }
+                  return "ctx " + mainScope.aiEffectiveCtx + (mainScope.aiDecision ? " · d3:edge" : "") + (asrTxt ? " · " + asrTxt : "");
+                }
                 color: "#${c.base04}"
                 font.family: "${fontName}"
                 font.pixelSize: 11
@@ -799,11 +818,79 @@ in
                 }
               }
             }
+
+            // Standalone ASR mode without loading an LLM
+            Rectangle {
+              width: asrOnlyLbl.implicitWidth + 14
+              height: 26
+              radius: 8
+              color: mainScope.aiModel === "__asr_only__" ? "#${c.base0D}" : "#${c.base02}"
+
+              Text {
+                id: asrOnlyLbl
+                anchors.centerIn: parent
+                text: "ASR only (no LLM)"
+                color: mainScope.aiModel === "__asr_only__" ? "#${c.base00}" : "#${c.base05}"
+                font.family: "${fontName}"
+                font.pixelSize: 11
+                font.bold: mainScope.aiModel === "__asr_only__"
+              }
+
+              MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                  mainScope.aiModel = "__asr_only__";
+                  if (mainScope.aiAsr === "none") {
+                    mainScope.aiAsr = "r2t2:1.7b";
+                    mainScope.setAiConfig({ flm: { model: "__asr_only__", asr: "r2t2:1.7b" } });
+                  } else {
+                    mainScope.setAiConfig({ flm: { model: "__asr_only__" } });
+                  }
+                }
+              }
+            }
           }
 
           // Additional FLM models
           Text {
             text: "Additional Models"
+            color: "#${c.base05}"
+            font.family: "${fontName}"
+            font.pixelSize: 12
+            font.bold: true
+            visible: mainScope.aiModel !== "__asr_only__"
+          }
+
+          Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 28
+            radius: 8
+            color: mainScope.aiDecision ? "#${c.base0D}" : "#${c.base02}"
+            visible: mainScope.aiModel !== "__asr_only__"
+
+            Text {
+              anchors.centerIn: parent
+              text: (mainScope.aiDecision ? "✓ " : "") + "d3:edge (Decision)"
+              color: mainScope.aiDecision ? "#${c.base00}" : "#${c.base05}"
+              font.family: "${fontName}"
+              font.pixelSize: 11
+              font.bold: mainScope.aiDecision
+            }
+
+            MouseArea {
+              anchors.fill: parent
+              cursorShape: Qt.PointingHandCursor
+              onClicked: {
+                mainScope.aiDecision = !mainScope.aiDecision;
+                mainScope.setAiConfig({ flm: { decision: mainScope.aiDecision } });
+              }
+            }
+          }
+
+          // ASR model selector (None / Whisper / R2T2 Streaming)
+          Text {
+            text: "ASR Model"
             color: "#${c.base05}"
             font.family: "${fontName}"
             font.pixelSize: 12
@@ -814,52 +901,40 @@ in
             Layout.fillWidth: true
             spacing: 6
 
-            Rectangle {
-              Layout.fillWidth: true
-              Layout.preferredHeight: 28
-              radius: 8
-              color: mainScope.aiDecision ? "#${c.base0D}" : "#${c.base02}"
+            Repeater {
+              model: [
+                { key: "none", label: "None" },
+                { key: "whisper-v3:turbo", label: "Whisper" },
+                { key: "r2t2:1.7b", label: "R2T2 · Stream" }
+              ]
 
-              Text {
-                anchors.centerIn: parent
-                text: (mainScope.aiDecision ? "✓ " : "") + "d3:edge (Decision)"
-                color: mainScope.aiDecision ? "#${c.base00}" : "#${c.base05}"
-                font.family: "${fontName}"
-                font.pixelSize: 11
-                font.bold: mainScope.aiDecision
-              }
+              Rectangle {
+                property bool disabledInAsrOnly: mainScope.aiModel === "__asr_only__" && modelData.key === "none"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 28
+                radius: 8
+                color: mainScope.aiAsr === modelData.key ? "#${c.base0D}" : "#${c.base02}"
+                opacity: disabledInAsrOnly ? 0.4 : 1.0
 
-              MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                  mainScope.aiDecision = !mainScope.aiDecision;
-                  mainScope.setAiConfig({ flm: { decision: mainScope.aiDecision } });
+                Text {
+                  anchors.centerIn: parent
+                  text: (mainScope.aiAsr === modelData.key ? "✓ " : "") + modelData.label
+                  color: mainScope.aiAsr === modelData.key ? "#${c.base00}" : "#${c.base05}"
+                  font.family: "${fontName}"
+                  font.pixelSize: 11
+                  font.bold: mainScope.aiAsr === modelData.key
                 }
-              }
-            }
 
-            Rectangle {
-              Layout.fillWidth: true
-              Layout.preferredHeight: 28
-              radius: 8
-              color: mainScope.aiAsr ? "#${c.base0D}" : "#${c.base02}"
-
-              Text {
-                anchors.centerIn: parent
-                text: (mainScope.aiAsr ? "✓ " : "") + "Whisper (ASR)"
-                color: mainScope.aiAsr ? "#${c.base00}" : "#${c.base05}"
-                font.family: "${fontName}"
-                font.pixelSize: 11
-                font.bold: mainScope.aiAsr
-              }
-
-              MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                  mainScope.aiAsr = !mainScope.aiAsr;
-                  mainScope.setAiConfig({ flm: { asr: mainScope.aiAsr } });
+                MouseArea {
+                  anchors.fill: parent
+                  enabled: !parent.disabledInAsrOnly
+                  cursorShape: parent.disabledInAsrOnly ? Qt.ArrowCursor : Qt.PointingHandCursor
+                  onClicked: {
+                    if (mainScope.aiAsr !== modelData.key) {
+                      mainScope.aiAsr = modelData.key;
+                      mainScope.setAiConfig({ flm: { asr: modelData.key } });
+                    }
+                  }
                 }
               }
             }
@@ -868,6 +943,7 @@ in
           // Context length
           RowLayout {
             Layout.fillWidth: true
+            visible: mainScope.aiModel !== "__asr_only__"
             Text {
               text: "Context Length"
               color: "#${c.base05}"
@@ -887,6 +963,7 @@ in
           Flow {
             Layout.fillWidth: true
             spacing: 6
+            visible: mainScope.aiModel !== "__asr_only__"
 
             Repeater {
               model: [
@@ -931,7 +1008,7 @@ in
           RowLayout {
             Layout.fillWidth: true
             spacing: 6
-            visible: mainScope.aiCtxMode === "custom"
+            visible: mainScope.aiModel !== "__asr_only__" && mainScope.aiCtxMode === "custom"
 
             Rectangle {
               Layout.fillWidth: true
