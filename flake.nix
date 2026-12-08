@@ -10,7 +10,7 @@
 
     # Stable Nix packages
     nixpkgs-stable = {
-      url = "github:nixos/nixpkgs?ref=nixos-26.05";
+      url = "github:nixos/nixpkgs?ref=nixos-26.11";
     };
 
     # Disko packages (for automatic partitioning)
