@@ -284,7 +284,6 @@
     quickemu
     quickgui
     yt-dlp
-    openconnect # For VPN extranet
     kubectl
     kubie
     kubecolor
@@ -300,7 +299,6 @@
     tcpdump
     pkgs-stable.wireshark
     killall
-    proton-vpn
     #gradia
     posting
     k9s
@@ -321,6 +319,11 @@
     antigravity-cli
     herdr
     spec-kit
+    # VPN tools
+    trayscale # Tailscale GUI
+    openconnect # For VPN extranet
+    proton-vpn
+
   ];
 
   # List of programs that must be enabled
