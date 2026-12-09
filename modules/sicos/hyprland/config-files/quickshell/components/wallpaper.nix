@@ -411,9 +411,6 @@ in
                                 clip: true
                                 selectByMouse: true
                                 focus: false
-                                onActiveFocusChanged: {
-                                    root.activePopupNeedsKeyboard = activeFocus;
-                                }
                                 onTextChanged: {
                                     popupContentWallpaper.searchText = text;
                                     popupContentWallpaper.filterItems();
@@ -1045,7 +1042,7 @@ in
             repeat: false
             onTriggered: {
                 root.wallpaperButtonX = wallpaperButton.mapToItem(null, wallpaperButton.width / 2, 0).x;
-                root.openPopup("wallpaper");
+                root.openPopup("wallpaper", true);
                 popupContentWallpaper.refreshList();
             }
         }
