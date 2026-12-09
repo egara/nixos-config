@@ -555,6 +555,7 @@
                     property real lifeDone: Model.lifeProgress(age, lifeExpectancy)
                     property int lifeDonePercent: Model.lifeProgressPercent(age, lifeExpectancy)
                     property bool editingLife: false
+                    onEditingLifeChanged: root.activePopupNeedsKeyboard = editingLife
                     property int weekStart: 1 // Monday
                     property var weekdays: Model.weekdayOrder(weekStart)
                     property var weeks: Model.monthGrid(viewYear, viewMonth, weekStart, todayKey)
@@ -686,7 +687,7 @@
                                         color: "#${c.base05}"
                                         font.family: "${fontName}"
                                         font.pixelSize: 13
-                                        focus: true
+                                        focus: calendarRoot.editingLife
                                         selectByMouse: true
                                         maximumLength: 4
                                         inputMethodHints: Qt.ImhDigitsOnly
@@ -697,11 +698,9 @@
                                             }
                                             calendarRoot.editingLife = false;
                                         }
-                                        onVisibleChanged: {
-                                            if (visible) {
-                                                forceActiveFocus();
-                                                selectAll();
-                                            }
+                                        Keys.onEscapePressed: event => {
+                                            calendarRoot.editingLife = false;
+                                            event.accepted = true;
                                         }
                                     }
                                 }
@@ -910,7 +909,7 @@
             id: clockOpenTimer
             interval: 200
             repeat: false
-            onTriggered: root.openPopup("clock", true)
+            onTriggered: root.openPopup("clock")
         }
 
         Timer {
