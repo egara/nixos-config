@@ -33,6 +33,7 @@ in
     function aiAsrLabel(asr) {
       if (asr === "r2t2:1.7b") return "R2T2 (Streaming)";
       if (asr === "whisper-v3:turbo") return "Whisper";
+      if (asr === "cohere-transcribe2:nano") return "Cohere Transcribe 2";
       return "";
     }
 
@@ -911,7 +912,7 @@ in
             }
           }
 
-          // ASR model selector (None / Whisper / R2T2 Streaming)
+          // ASR model selector (None / Whisper / R2T2 Streaming / Cohere Transcribe 2)
           Text {
             text: "ASR Model"
             color: "#${c.base05}"
@@ -920,7 +921,7 @@ in
             font.bold: true
           }
 
-          RowLayout {
+          Flow {
             Layout.fillWidth: true
             spacing: 6
 
@@ -928,18 +929,20 @@ in
               model: [
                 { key: "none", label: "None" },
                 { key: "whisper-v3:turbo", label: "Whisper" },
-                { key: "r2t2:1.7b", label: "R2T2 · Stream" }
+                { key: "r2t2:1.7b", label: "R2T2 · Stream" },
+                { key: "cohere-transcribe2:nano", label: "Cohere Transcribe 2" }
               ]
 
               Rectangle {
                 property bool disabledInAsrOnly: mainScope.aiModel === "__asr_only__" && modelData.key === "none"
-                Layout.fillWidth: true
-                Layout.preferredHeight: 28
+                width: asrLbl.implicitWidth + 14
+                height: 26
                 radius: 8
                 color: mainScope.aiAsr === modelData.key ? "#${c.base0D}" : "#${c.base02}"
                 opacity: disabledInAsrOnly ? 0.4 : 1.0
 
                 Text {
+                  id: asrLbl
                   anchors.centerIn: parent
                   text: (mainScope.aiAsr === modelData.key ? "✓ " : "") + modelData.label
                   color: mainScope.aiAsr === modelData.key ? "#${c.base00}" : "#${c.base05}"

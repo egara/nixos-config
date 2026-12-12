@@ -18,7 +18,9 @@ MODELS_CACHE_PATH = CONFIG_DIR / "models_cache.json"
 ASR_NONE = "none"
 ASR_WHISPER = "whisper-v3:turbo"
 ASR_R2T2 = "r2t2:1.7b"
+ASR_COHERE = "cohere-transcribe2:nano"
 ASR_ONLY_MODEL = "__asr_only__"
+NON_LLM_PREFIXES = ("d3:", "whisper", "r2t2", "cohere-transcribe")
 
 DECISION_NONE = "none"
 DECISION_DEFAULT = "d3:edge"
@@ -287,7 +289,7 @@ def build_state(refresh_models: bool = False) -> dict:
 
     # Auto-select first installed LLM if none is configured yet
     if not flm_cfg.get("model") and models:
-        preferred = [m for m in models if not m.startswith(("d3:", "whisper", "r2t2"))]
+        preferred = [m for m in models if not m.startswith(NON_LLM_PREFIXES)]
         flm_cfg["model"] = preferred[0] if preferred else models[0]
         save_config(cfg)
 
@@ -339,7 +341,7 @@ def toggle_flm(cfg: dict) -> None:
             models = get_flm_models(exec_method, refresh=True)
             if not models:
                 return
-            preferred = [m for m in models if not m.startswith(("d3:", "whisper", "r2t2"))]
+            preferred = [m for m in models if not m.startswith(NON_LLM_PREFIXES)]
             model = preferred[0] if preferred else models[0]
             flm_cfg["model"] = model
             save_config(cfg)
