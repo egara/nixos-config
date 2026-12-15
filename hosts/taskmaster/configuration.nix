@@ -113,7 +113,7 @@
     # and Tomcat fails to start.
     jdk8
     python3
-    remmina
+    pkgs-stable.remmina
   ];
 
   # Mounting openjdk8 via bind mount so Eclipse properly recognizes it as a static path without symlink issues
