@@ -252,7 +252,6 @@ Scope {
     // feedback OSD so the user knows which screen a setting will affect
     // (wallpaper output, monitor scale, ...)
     property var targetOsdOutputs: []
-    property string targetOsdLabel: "Output"
     property string targetOsdValue: ""
 
     Timer {
@@ -262,27 +261,14 @@ Scope {
         onTriggered: mainScope.targetOsdOutputs = []
     }
 
-    function showTargetOsd(outputs, label, value) {
+    function showTargetOsd(outputs, value, durationMs) {
         mainScope.targetOsdOutputs = outputs;
-        mainScope.targetOsdLabel = (label !== undefined && label !== "") ? label : "Output";
         mainScope.targetOsdValue = (value !== undefined) ? value : "";
+        // Optional per-call auto-hide duration in ms: the Display Manager's
+        // "Identify Screens" feedback uses 3000 so the user has time to check
+        // every physical screen, everything else defaults to 2000.
+        targetOsdTimer.interval = (durationMs !== undefined && durationMs > 0) ? durationMs : 2000;
         targetOsdTimer.restart();
-    }
-
-    // Monitor identification OSD state: flashes every connected screen with
-    // its own connector name so physical displays can be matched to the UI
-    property bool monitorIdentifyActive: false
-
-    Timer {
-        id: monitorIdentifyTimer
-        interval: 3000
-        repeat: false
-        onTriggered: mainScope.monitorIdentifyActive = false
-    }
-
-    function showMonitorIdentify() {
-        mainScope.monitorIdentifyActive = true;
-        monitorIdentifyTimer.restart();
     }
 
     // Notifications Model and Server (global across screens)

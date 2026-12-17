@@ -99,9 +99,10 @@ This document contains a historical record of all features, modules, and integra
 - **Thumbnail Engine:** Background helper `sicos-wallpapers.py` using `magick` for high-performance thumbnail caching in `~/.cache/sicos-wallpaper-thumbs`.
 
 ### 15. Shared Target OSD (Multi-Monitor Feedback)
-- **Per-Screen Feedback Pill:** Shared `targetosd.nix` component instantiated once per monitor inside the bar `Variants` block; displays a top-center volume-style pill (`margins { top: 60 }`, `radius: 28`, accent `#${c.base0D}`, `WlrLayer.Overlay`) only on the targeted output.
-- **Generic API:** `mainScope.showTargetOsd(outputs, label, value)` in `quickshell-bar.nix` with 2s auto-dismiss (`targetOsdTimer`); an empty `value` falls back to the rendering screen name so each monitor identifies itself.
-- **Wallpaper Gallery Integration:** Selecting an output in the Outputs dropdown shows `Output | <name>` on that screen; `All Outputs` fires one OSD per connected monitor, each identifying itself.
-- **Control Center Integration:** Switching the configured monitor or applying a scale change (`-`/`+`/slider release, funneled through `setMonitorScale()`) shows `Scale | <name> · <scale>x` on the affected screen.
+- **Per-Screen Feedback Pill:** Shared `targetosd.nix` component instantiated once per monitor inside the bar `Variants` block; displays a large bottom-center pill (`margins { bottom: 60 }`, `340x110`, `radius: 35`, border `#${c.base0D}`, `WlrLayer.Overlay`) only on the targeted output. Its geometry mirrors the Display Manager's identify popup, unifying all monitor-identification feedback.
+- **Generic API:** `mainScope.showTargetOsd(outputs, value, durationMs)` in `quickshell-bar.nix` with auto-dismiss (`targetOsdTimer`, 2s by default, 3s for screen identification); an empty `value` falls back to the rendering screen name so each monitor identifies itself.
+- **Wallpaper Gallery Integration:** Selecting an output in the Outputs dropdown shows the screen name on that screen; `All Outputs` fires one OSD per connected monitor, each identifying itself.
+- **Control Center Integration:** Switching the configured monitor or applying a scale change (`-`/`+`/slider release, funneled through `setMonitorScale()`) shows the screen name on the affected screen.
+- **Display Manager Integration:** The "Identify Screens" pill fires one OSD per connected monitor (value = each screen's name, 3s duration), so displays can be matched to the manager cards and canvas.
 - **Output Name Matching:** Backend output names (`hyprctl monitors -j`) match QuickShell `screen.name`, making target gating a direct string comparison.
 - **Golden Rule:** Every new multi-monitor setting must trigger the shared Target OSD instead of inventing a new feedback UI, keeping the "Premium UX" language consistent.

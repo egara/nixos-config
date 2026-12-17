@@ -310,7 +310,7 @@ When your widget is rendered inside `shell.qml`, it runs inside a per-screen `Pa
   - `root.screen` / `modelData`: The QuickShell screen object (`root.screen.name` gives the Wayland output name, e.g. `"DP-1"`).
   - `root.width`, `root.height`: Dimensions of the floating bar window.
 - **Global Helpers (on `mainScope`):**
-  - `mainScope.showTargetOsd(outputs, label, value)`: Triggers the shared multi-monitor feedback pill on the specified output names (e.g. `["DP-1"]`).
+  - `mainScope.showTargetOsd(outputs, value, durationMs)`: Triggers the shared multi-monitor feedback pill (monitor icon + screen name) on the specified output names (e.g. `["DP-1"]`); an empty `value` falls back to each screen's own name.
   - `cmdRunner.exec([...])`: Fire-and-forget `Process` helper for launching commands.
 - **Pre-imported QML Modules:**
   `QtQuick`, `QtQuick.Controls`, `QtQuick.Layouts`, `QtQuick.Effects`, `Quickshell`, `Quickshell.Wayland`, `Quickshell.Hyprland`, `Quickshell.Widgets`, `Quickshell.Services.UPower`, `Quickshell.Services.Mpris`, `Quickshell.Services.Pipewire`, `Quickshell.Services.SystemTray`, `Quickshell.Services.Notifications`, `Quickshell.Io`, and `Qt5Compat.GraphicalEffects`.

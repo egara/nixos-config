@@ -472,7 +472,18 @@
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: showMonitorIdentify()
+                                onClicked: {
+                                    // Route identification through the shared Target OSD so
+                                    // every connected monitor flashes its own connector name
+                                    // with the same large bottom-center pill used by the
+                                    // wallpaper and control-center feedback (no bespoke popup).
+                                    var allOutputs = [];
+                                    for (var i = 0; i < Quickshell.screens.length; i++) {
+                                        allOutputs.push(Quickshell.screens[i].name);
+                                    }
+                                    // 3000ms so the user has time to check every physical screen
+                                    mainScope.showTargetOsd(allOutputs, "", 3000);
+                                }
                             }
                         }
                     }
@@ -1330,68 +1341,6 @@
                         monitorManagerActive = false;
                     }
                     event.accepted = true;
-                }
-            }
-        }
-    }
-
-    // Per-screen identification OSD: flashes the connector name of each
-    // physical display (wallpaper Target OSD style) so the user can match
-    // real screens to the cards and canvas of the manager UI
-    Variants {
-        model: Quickshell.screens
-
-        PanelWindow {
-            id: identifyWindow
-            required property var modelData
-            screen: modelData
-
-            visible: monitorIdentifyActive
-
-            anchors { top: false; bottom: true }
-            margins { bottom: 60 }
-
-            color: "transparent"
-            exclusiveZone: -1
-            WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-
-            implicitWidth: 340
-            implicitHeight: 110
-
-            Rectangle {
-                id: identifyPill
-                anchors.fill: parent
-                radius: 35
-                color: "#E6${c.base01}"
-                border.color: "#66${c.base0D}"
-                border.width: 2
-
-                opacity: monitorIdentifyActive ? 1 : 0
-                Behavior on opacity {
-                    NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
-                }
-
-                Row {
-                    anchors.centerIn: parent
-                    spacing: 16
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "󰍹"
-                        color: "#${c.base0D}"
-                        font.family: "${fontName}"
-                        font.pixelSize: 40
-                    }
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: identifyWindow.modelData.name
-                        color: "#${c.base05}"
-                        font.family: "${fontName}"
-                        font.pixelSize: 32
-                        font.bold: true
-                    }
                 }
             }
         }

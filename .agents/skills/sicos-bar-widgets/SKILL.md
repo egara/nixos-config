@@ -135,7 +135,7 @@ Follow these rules so third-party widgets match SicOS-Bar natively in both dark 
   - `root.openPopup(id, needsKeyboard)` / `root.closePopup(id)` / `root.closePopups()` / `root.togglePopup(id, needsKeyboard)`
   - `root.screen` (`modelData`): Current screen (`root.screen.name` gives the Wayland output name).
 - **On `mainScope` (global `Scope`):**
-  - `mainScope.showTargetOsd(outputs, label, value)`: Show per-monitor feedback pill on target output names.
+  - `mainScope.showTargetOsd(outputs, value, durationMs)`: Show per-monitor feedback pill (monitor icon + screen name) on target output names; an empty `value` falls back to each screen's own name.
   - `cmdRunner.exec(["cmd", "arg1", ...])`: Fire-and-forget command runner.
 - **Pre-imported QML Modules:**
   `QtQuick`, `QtQuick.Controls`, `QtQuick.Layouts`, `QtQuick.Effects`, `Quickshell`, `Quickshell.Wayland`, `Quickshell.Hyprland`, `Quickshell.Widgets`, `Quickshell.Services.UPower`, `Quickshell.Services.Mpris`, `Quickshell.Services.Pipewire`, `Quickshell.Services.SystemTray`, `Quickshell.Services.Notifications`, `Quickshell.Io`, `Qt5Compat.GraphicalEffects`.

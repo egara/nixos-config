@@ -148,18 +148,19 @@ Processes in `quickshell-bar.nix` use `Process` with `SplitParser` to listen and
 
 Any UI action that **targets a specific output** (wallpaper output dropdown, monitor scale pill, and future per-monitor settings) must give the user visual feedback **on the affected screen**, identifying it. Use the shared component, never a bespoke popup:
 
-- **Component:** `targetosd.nix`, interpolated as `${targetOsd.widget}` *inside* the per-screen bar `PanelWindow` of the `Variants` block (one instance per monitor). Top-center volume-style pill (`margins { top: 60 }`, `radius: 28`, accent `#${c.base0D}`, `WlrLayer.Overlay`).
+- **Component:** `targetosd.nix`, interpolated as `${targetOsd.widget}` *inside* the per-screen bar `PanelWindow` of the `Variants` block (one instance per monitor). Large bottom-center pill (`margins { bottom: 60 }`, `340x110`, `radius: 35`, border `#${c.base0D}`, `WlrLayer.Overlay`) showing the `󰍹` icon and the targeted screen name centered against it. Its geometry mirrors the Display Manager's identify popup so every monitor-identification feedback looks identical.
 - **API (global in `quickshell-bar.nix`):**
   ```qml
-  mainScope.showTargetOsd(outputs, label, value)
+  mainScope.showTargetOsd(outputs, value, durationMs)
   ```
   - `outputs`: array of output names (e.g. `["DP-1"]`, or all outputs for "All Outputs").
-  - `label`: context of the action; defaults to `"Output"`.
-  - `value`: right-hand text; when empty each OSD falls back to the name of the screen it is rendered on (each monitor identifies itself).
-  - Auto-hides after 2s via `targetOsdTimer` (re-calling extends the timeout).
+  - `value`: the screen name shown next to the icon; when empty each OSD falls back to the name of the screen it is rendered on (each monitor identifies itself).
+  - `durationMs`: optional per-call auto-hide duration; defaults to 2s (the Display Manager's "Identify Screens" passes 3000).
+  - Auto-hides via `targetOsdTimer` (re-calling extends the timeout).
 - **Visibility gating:** each instance checks `mainScope.targetOsdOutputs.indexOf(root.screen.name) !== -1`. Output names from backends (`hyprctl monitors -j`) match QuickShell `screen.name`, so the check is a plain string comparison.
 - **Current consumers:**
-  - Wallpaper Gallery (`wallpaper.nix`): output dropdown shows `Output | DP-1` on that screen; `All Outputs` fires one OSD per monitor.
-  - Control Center (`controlcenter.nix`): monitor switch or scale apply (`-`/`+`/slider release via `setMonitorScale()`) shows `Scale | DP-1 · 1.25x` on the affected screen.
+  - Wallpaper Gallery (`wallpaper.nix`): output dropdown shows the screen name on that screen; `All Outputs` fires one OSD per monitor.
+  - Control Center (`controlcenter.nix`): monitor switch or scale apply (`-`/`+`/slider release via `setMonitorScale()`) shows the screen name on the affected screen.
+  - Display Manager (`monitormanager.nix`): "Identify Screens" fires one OSD per monitor (value = each screen's name, 3s duration) so displays can be matched to the manager cards and canvas.
 
 **Golden rule:** every new multi-monitor setting must trigger the shared Target OSD instead of inventing a new feedback UI, keeping geometry, animation, and styling consistent with the "Premium UX" language.
