@@ -188,6 +188,57 @@ def cmd_set(image_path, target_output=None, resize_mode="fit"):
         return False
     return True
 
+def cmd_delete(image_path):
+    """Delete a wallpaper file from the gallery.
+
+    Symlinks are resolved first so the original file is removed together
+    with the link; regular files are deleted directly. The cached thumbnail
+    (if any) is always purged to avoid stale previews in the UI.
+    """
+    resolved_path = image_path
+    try:
+        resolved_path = os.path.realpath(image_path)
+    except Exception:
+        # Unresolvable path: fall back to removing the link/file itself
+        resolved_path = image_path
+
+    deleted = False
+
+    # Remove the cached thumbnail for the requested path
+    thumb_path = get_thumb_path(image_path)
+    try:
+        if os.path.exists(thumb_path):
+            os.remove(thumb_path)
+    except Exception as e:
+        sys.stderr.write(f"Could not remove cached thumbnail for {image_path}: {e}\n")
+
+    # Remove the symlink itself (never follows it) so the original stays safe
+    if os.path.islink(image_path):
+        try:
+            os.remove(image_path)
+            deleted = True
+        except Exception as e:
+            sys.stderr.write(f"Could not remove symlink {image_path}: {e}\n")
+
+    # Remove the original file. For a regular wallpaper this is the file
+    # itself; for a symlink it is the resolved target (link + original).
+    # os.path.exists() returns False for broken symlinks, so the broken
+    # link itself is removed in the step above.
+    if not os.path.islink(image_path) or resolved_path != image_path:
+        try:
+            if os.path.exists(resolved_path) and not os.path.islink(resolved_path):
+                os.remove(resolved_path)
+                deleted = True
+        except Exception as e:
+            sys.stderr.write(f"Could not remove resolved file {resolved_path}: {e}\n")
+
+    if not deleted and not os.path.islink(image_path):
+        # Nothing was removed: the file may be missing or already gone
+        sys.stderr.write(f"Wallpaper file not found: {image_path}\n")
+        return False
+
+    return True
+
 def cmd_random(target_output=None, resize_mode="stretch"):
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     candidates = []
@@ -234,6 +285,7 @@ if __name__ == "__main__":
     parser.add_argument("--thumb", type=str, help="Generate thumbnail for single image")
     parser.add_argument("--batch-thumbs", type=int, nargs="?", const=60, help="Batch generate thumbnails")
     parser.add_argument("--set", type=str, help="Set wallpaper image path")
+    parser.add_argument("--delete", type=str, help="Delete wallpaper image path (resolves symlinks, removes cached thumb)")
     parser.add_argument("--random", action="store_true", help="Pick and set random wallpaper")
     parser.add_argument("-o", "--output", type=str, default=None, help="Target output (e.g. eDP-1, DP-1, or 'all')")
     parser.add_argument("-r", "--resize", type=str, default="stretch", help="Resize mode (fit, crop, stretch, no)")
@@ -243,6 +295,9 @@ if __name__ == "__main__":
 
     if args.set:
         if not cmd_set(args.set, target_output=args.output, resize_mode=args.resize):
+            sys.exit(1)
+    elif args.delete:
+        if not cmd_delete(args.delete):
             sys.exit(1)
     elif args.random:
         cmd_random(target_output=args.output, resize_mode=args.resize)

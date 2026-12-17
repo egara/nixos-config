@@ -46,6 +46,12 @@ in
             property string searchText: ""
             property bool isScanning: false
 
+            // Wallpaper deletion state (gallery trash button)
+            // deletePendingPath holds the wallpaper awaiting confirmation; a
+            // second click on the same trash button deletes it (destructive action guard)
+            property string deletePendingPath: ""
+            property string deleteTargetPath: ""
+
             // Multi-monitor & Resize mode settings
             property var outputList: ["All Outputs"]
             property string selectedOutput: "All Outputs"
@@ -94,6 +100,39 @@ in
                 wallpaperListProc.running = true;
             }
 
+            // Request deletion of a wallpaper: the first click only arms the
+            // confirmation (red trash + checkmark); only a second click on the
+            // check icon deletes it. Clicking the check of another card cancels
+            // the pending state instead of arming a new one.
+            function requestDeleteWallpaper(filePath) {
+                if (deletePendingPath === filePath) {
+                    deleteTargetPath = filePath;
+                    wallpaperDeleteProc.command = ["python3", "${sicosWallpapersPy}", "--delete", filePath];
+                    wallpaperDeleteProc.running = true;
+                    return;
+                }
+                if (deletePendingPath !== "") {
+                    deletePendingPath = "";
+                    return;
+                }
+                deletePendingPath = filePath;
+            }
+
+            // Wallpaper cards: while a deletion is pending confirmation,
+            // clicking cards must NOT change the wallpaper. Clicking the
+            // thumbnail of the pending card cancels the confirmation; other
+            // cards are ignored so the user can safely confirm or cancel.
+            function onCardClicked(filePath) {
+                if (deletePendingPath === filePath) {
+                    deletePendingPath = "";
+                    return;
+                }
+                if (deletePendingPath !== "") {
+                    return;
+                }
+                setWallpaper(filePath);
+            }
+
             // Commands and Processes
             Process {
                 id: wallpaperSetProc
@@ -133,6 +172,20 @@ in
             Process {
                 id: thumbGenProc
                 running: false
+            }
+
+            // Wallpaper deletion (backend resolves symlinks and purges cached thumbs)
+            Process {
+                id: wallpaperDeleteProc
+                command: ["python3", "${sicosWallpapersPy}", "--delete"]
+                running: false
+                onExited: (exitCode, exitStatus) => {
+                    // Clear pending confirmation and reload the grid so the
+                    // deleted thumbnail disappears (fresh scan from disk)
+                    popupContentWallpaper.deletePendingPath = "";
+                    popupContentWallpaper.deleteTargetPath = "";
+                    popupContentWallpaper.refreshList();
+                }
             }
 
             // Batch Thumbnail Generator Process
@@ -673,13 +726,14 @@ in
                                 interval: 250
                                 repeat: false
                                 onTriggered: {
-                                    if (cellMouse.containsMouse) {
+                                    if (cardHover.hovered) {
                                         cardDelegate.isHoveredZoomed = true;
                                     }
                                 }
                             }
 
                             Rectangle {
+                                id: cardBody
                                 anchors.fill: parent
                                 anchors.margins: 4
                                 radius: 8
@@ -688,16 +742,31 @@ in
                                     var currentForSel = (popupContentWallpaper.selectedOutput !== "All Outputs" && popupContentWallpaper.outputWallpapers[popupContentWallpaper.selectedOutput]) ? popupContentWallpaper.outputWallpapers[popupContentWallpaper.selectedOutput] : popupContentWallpaper.currentWallpaperPath;
                                     var isCur = modelData.path === currentForSel || (popupContentWallpaper.selectedOutput === "All Outputs" && modelData.isCurrent);
                                     if (isCur) return "#${c.base0B}";
-                                    if (cellMouse.containsMouse) return "#${c.base0D}";
+                                    if (cardHover.hovered) return "#${c.base0D}";
                                     return "#33${c.base03}";
                                 }
                                 border.width: {
                                     var currentForSel = (popupContentWallpaper.selectedOutput !== "All Outputs" && popupContentWallpaper.outputWallpapers[popupContentWallpaper.selectedOutput]) ? popupContentWallpaper.outputWallpapers[popupContentWallpaper.selectedOutput] : popupContentWallpaper.currentWallpaperPath;
                                     var isCur = modelData.path === currentForSel || (popupContentWallpaper.selectedOutput === "All Outputs" && modelData.isCurrent);
-                                    return isCur || cellMouse.containsMouse ? 2 : 1;
+                                    return isCur || cardHover.hovered ? 2 : 1;
                                 }
                                 clip: true
                                 scale: cardDelegate.isHoveredZoomed ? 1.14 : 1.0
+
+                                // Card-level hover: unlike cellMouse.containsMouse this
+                                // stays true while the pointer is over the delete button,
+                                // so hover styling and zoom never flicker
+                                HoverHandler {
+                                    id: cardHover
+                                    onHoveredChanged: {
+                                        if (hovered) {
+                                            hoverZoomTimer.start();
+                                        } else {
+                                            hoverZoomTimer.stop();
+                                            cardDelegate.isHoveredZoomed = false;
+                                        }
+                                    }
+                                }
 
                                 Behavior on scale {
                                     NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
@@ -719,7 +788,7 @@ in
                                     anchors.right: parent.right
                                     anchors.bottom: parent.bottom
                                     height: 24
-                                    color: cellMouse.containsMouse ? "#E6${c.base00}" : "#B3${c.base00}"
+                                    color: cardHover.hovered ? "#E6${c.base00}" : "#B3${c.base00}"
 
                                     Text {
                                         anchors.fill: parent
@@ -734,8 +803,12 @@ in
                                     }
                                 }
 
-                                // Active Checkmark Badge
+                                // Active Checkmark Badge. Hidden while hovering:
+                                // on hover the border + trash button already identify
+                                // the card, so only one icon ever shows in the corner
+                                // (avoids the trash+check flash right after clicking)
                                 Rectangle {
+                                    id: activeBadge
                                     anchors.top: parent.top
                                     anchors.right: parent.right
                                     anchors.margins: 4
@@ -745,7 +818,8 @@ in
                                     color: "#${c.base0B}"
                                     visible: {
                                         var currentForSel = (popupContentWallpaper.selectedOutput !== "All Outputs" && popupContentWallpaper.outputWallpapers[popupContentWallpaper.selectedOutput]) ? popupContentWallpaper.outputWallpapers[popupContentWallpaper.selectedOutput] : popupContentWallpaper.currentWallpaperPath;
-                                        return modelData.path === currentForSel || (popupContentWallpaper.selectedOutput === "All Outputs" && modelData.isCurrent);
+                                        var isCur = modelData.path === currentForSel || (popupContentWallpaper.selectedOutput === "All Outputs" && modelData.isCurrent);
+                                        return isCur && !cardHover.hovered && popupContentWallpaper.deletePendingPath !== modelData.path;
                                     }
 
                                     Text {
@@ -758,20 +832,54 @@ in
                                     }
                                 }
 
+                                // Delete (trash) button, shown on hover. First click arms
+                                // confirmation (red trash + check glyph); the second
+                                // click (on the check) deletes. The trash icon is the
+                                // same as the system monitor process rows.
+                                Rectangle {
+                                    id: deleteButton
+                                    anchors.top: parent.top
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 4
+                                    anchors.topMargin: 4
+                                    width: 20
+                                    height: 20
+                                    radius: 10
+                                    // Stacks above cellMouse so clicks on the icon
+                                    // never reach the wallpaper-set handler
+                                    z: 10
+                                    // Solid opaque background so the button reads clearly over the thumbnail
+                                    color: deleteButtonArea.containsMouse ? "#${c.base08}" : "#E6${c.base00}"
+                                    visible: cardHover.hovered || popupContentWallpaper.deletePendingPath === modelData.path
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        // Check glyph confirms the armed state (pending deletion)
+                                        text: popupContentWallpaper.deletePendingPath === modelData.path ? "✓" : ""
+                                        color: popupContentWallpaper.deletePendingPath === modelData.path ? "#${c.base00}" : "#${c.base05}"
+                                        font.family: "${fontName}"
+                                        font.pixelSize: popupContentWallpaper.deletePendingPath === modelData.path ? 12 : 13
+                                        font.bold: popupContentWallpaper.deletePendingPath === modelData.path
+                                    }
+
+                                    MouseArea {
+                                        id: deleteButtonArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: popupContentWallpaper.requestDeleteWallpaper(modelData.path)
+                                    }
+                                }
+
                                 MouseArea {
                                     id: cellMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onEntered: {
-                                        hoverZoomTimer.start();
-                                    }
-                                    onExited: {
-                                        hoverZoomTimer.stop();
-                                        cardDelegate.isHoveredZoomed = false;
-                                    }
                                     onClicked: {
-                                        popupContentWallpaper.setWallpaper(modelData.path);
+                                        // Never change the wallpaper while a deletion
+                                        // is pending confirmation (see onCardClicked)
+                                        popupContentWallpaper.onCardClicked(modelData.path);
                                     }
                                 }
                             }
