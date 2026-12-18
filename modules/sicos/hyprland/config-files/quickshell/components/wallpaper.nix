@@ -38,7 +38,6 @@ in
 
             // State & Data properties
             property var allItems: []
-            property var filteredItems: []
             property var folderList: ["All"]
             property string activeFolder: "All"
             property string currentWallpaperPath: ""
@@ -51,6 +50,11 @@ in
             // second click on the same trash button deletes it (destructive action guard)
             property string deletePendingPath: ""
             property string deleteTargetPath: ""
+            // Paths of cards currently fading out after a confirmed deletion.
+            // The delegate fades/scales these to 0 (see cardDelegate) before
+            // applyDeletion drops their rows, so removal reads as a soft
+            // fade-out followed by a gentle reflow of the remaining cards.
+            property var deletingPaths: []
 
             // Multi-monitor & Resize mode settings
             property var outputList: ["All Outputs"]
@@ -60,16 +64,26 @@ in
             property var resizeOptions: ["fit", "crop", "stretch", "no"]
             property int openDropdownIndex: -1 // -1: closed, 1: outputs dropdown, 2: resize dropdown
 
+            // Grid model: a ListModel (instead of a plain JS array) lets the
+            // gallery drop a single row after a deletion, so the view can
+            // animate the remaining cards into place instead of rebuilding
+            // every delegate (which reloads thumbnails and loses scroll/focus)
+            ListModel {
+                id: galleryModel
+            }
+
             function filterItems() {
-                var res = [];
+                // Rebuild the grid model from the master list. A full rebuild
+                // is fine for search/folder changes; deletions use the
+                // surgical applyDeletion() path so the grid reflows smoothly.
+                galleryModel.clear();
                 var q = searchText.trim().toLowerCase();
                 for (var i = 0; i < allItems.length; i++) {
                     var it = allItems[i];
                     if (activeFolder !== "All" && it.folder !== activeFolder) continue;
                     if (q !== "" && it.name.toLowerCase().indexOf(q) === -1) continue;
-                    res.push(it);
+                    galleryModel.append(it);
                 }
-                filteredItems = res;
             }
 
             function setWallpaper(filePath) {
@@ -100,11 +114,55 @@ in
                 wallpaperListProc.running = true;
             }
 
+            // Apply a completed deletion in place. The affected cards have
+            // already faded out via deletingPaths, so this just drops the
+            // removed entries from the master list and removes their rows from
+            // the grid model; the view's removeDisplaced transition then slides
+            // the remaining cards into the freed space - no full rescan, no
+            // lost scroll position or focus. deletedPaths may hold more than
+            // one entry because deleting a symlink also removes its target.
+            function applyDeletion(deletedPaths) {
+                var newAll = [];
+                for (var i = 0; i < allItems.length; i++) {
+                    if (deletedPaths.indexOf(allItems[i].path) === -1) newAll.push(allItems[i]);
+                }
+                allItems = newAll;
+
+                // Collect matching row indices first, then remove them from
+                // highest to lowest so the remaining indices stay valid
+                var removeIdx = [];
+                for (var j = 0; j < galleryModel.count; j++) {
+                    if (deletedPaths.indexOf(galleryModel.get(j).path) !== -1) removeIdx.push(j);
+                }
+                for (var k = removeIdx.length - 1; k >= 0; k--) {
+                    galleryModel.remove(removeIdx[k]);
+                }
+
+                // Drop stale references when the deleted wallpaper was active
+                if (deletedPaths.indexOf(currentWallpaperPath) !== -1) {
+                    currentWallpaperPath = "";
+                }
+                var newOutputs = {};
+                for (var o in outputWallpapers) {
+                    if (deletedPaths.indexOf(outputWallpapers[o]) === -1) {
+                        newOutputs[o] = outputWallpapers[o];
+                    }
+                }
+                outputWallpapers = newOutputs;
+
+                deletePendingPath = "";
+                deleteTargetPath = "";
+            }
+
             // Request deletion of a wallpaper: the first click only arms the
             // confirmation (red trash + checkmark); only a second click on the
             // check icon deletes it. Clicking the check of another card cancels
             // the pending state instead of arming a new one.
             function requestDeleteWallpaper(filePath) {
+                // Ignore clicks on a card that is already fading out (its
+                // deletion is in flight), so a stray click can't re-arm or
+                // re-trigger a delete that has already been committed
+                if (deletingPaths.indexOf(filePath) !== -1) return;
                 if (deletePendingPath === filePath) {
                     deleteTargetPath = filePath;
                     wallpaperDeleteProc.command = ["python3", "${sicosWallpapersPy}", "--delete", filePath];
@@ -123,6 +181,10 @@ in
             // thumbnail of the pending card cancels the confirmation; other
             // cards are ignored so the user can safely confirm or cancel.
             function onCardClicked(filePath) {
+                // Ignore clicks on a card that is already fading out (its
+                // deletion is in flight) so we never try to set a wallpaper
+                // that is being removed
+                if (deletingPaths.indexOf(filePath) !== -1) return;
                 if (deletePendingPath === filePath) {
                     deletePendingPath = "";
                     return;
@@ -174,17 +236,62 @@ in
                 running: false
             }
 
-            // Wallpaper deletion (backend resolves symlinks and purges cached thumbs)
+            // Wallpaper deletion (backend resolves symlinks and purges cached
+            // thumbs). On success the backend prints the removed paths as
+            // JSON; those cards fade out first, then deleteFadeTimer drops
+            // their rows so the grid reflows smoothly. An empty stdout means
+            // the deletion failed (errors go to stderr only), so fall back to
+            // a full refresh to resync with the disk.
             Process {
                 id: wallpaperDeleteProc
                 command: ["python3", "${sicosWallpapersPy}", "--delete"]
                 running: false
-                onExited: (exitCode, exitStatus) => {
-                    // Clear pending confirmation and reload the grid so the
-                    // deleted thumbnail disappears (fresh scan from disk)
-                    popupContentWallpaper.deletePendingPath = "";
-                    popupContentWallpaper.deleteTargetPath = "";
-                    popupContentWallpaper.refreshList();
+                stdout: StdioCollector {
+                    onStreamFinished: {
+                        var t = text.trim();
+                        if (t === "") {
+                            popupContentWallpaper.deletingPaths = [];
+                            popupContentWallpaper.deletePendingPath = "";
+                            popupContentWallpaper.deleteTargetPath = "";
+                            popupContentWallpaper.refreshList();
+                            return;
+                        }
+                        try {
+                            var data = JSON.parse(t);
+                            // Fade the affected cards out, then remove their
+                            // rows once the fade finishes (deleteFadeTimer).
+                            // Accumulate rather than overwrite so a second
+                            // deletion confirmed before the first fade-timer
+                            // fires doesn't un-fade the first card.
+                            var newPaths = data.deleted || [];
+                            var merged = popupContentWallpaper.deletingPaths.slice();
+                            for (var i = 0; i < newPaths.length; i++) {
+                                if (merged.indexOf(newPaths[i]) === -1) merged.push(newPaths[i]);
+                            }
+                            popupContentWallpaper.deletingPaths = merged;
+                            popupContentWallpaper.deletePendingPath = "";
+                            popupContentWallpaper.deleteTargetPath = "";
+                            deleteFadeTimer.start();
+                        } catch (e) {
+                            console.log("Error parsing wallpaper delete JSON:", e);
+                            popupContentWallpaper.deletingPaths = [];
+                            popupContentWallpaper.deletePendingPath = "";
+                            popupContentWallpaper.deleteTargetPath = "";
+                            popupContentWallpaper.refreshList();
+                        }
+                    }
+                }
+            }
+
+            // Fires once the delete fade-out has finished, then removes the
+            // rows from the grid so the remaining cards reflow into place
+            Timer {
+                id: deleteFadeTimer
+                interval: 220
+                repeat: false
+                onTriggered: {
+                    popupContentWallpaper.applyDeletion(popupContentWallpaper.deletingPaths);
+                    popupContentWallpaper.deletingPaths = [];
                 }
             }
 
@@ -317,7 +424,7 @@ in
                             font.pixelSize: 18
                         }
                         Text {
-                            text: popupContentWallpaper.filteredItems.length + " wallpapers available"
+                            text: galleryModel.count + " wallpapers available"
                             color: "#${c.base04}"
                             font.family: "${fontName}"
                             font.pixelSize: 13
@@ -688,7 +795,20 @@ in
                         cellWidth: Math.floor((width - 16) / 3)
                         cellHeight: Math.round(((width - 16) / 3) * 0.65)
                         boundsBehavior: Flickable.StopAtBounds
-                        model: popupContentWallpaper.filteredItems
+                        model: galleryModel
+
+                        // Deleting a wallpaper fades the card out first (driven
+                        // by deletingPaths + the delegate's opacity/scale
+                        // Behavior), then removes only its row from the model,
+                        // so the remaining cards slide into the freed space
+                        // instead of the whole grid reloading. Deliberately NO
+                        // `remove:` transition here: filterItems() rebuilds the
+                        // model with clear()+append() on every search keystroke,
+                        // and ListModel.clear() emits rowsRemoved, which would
+                        // animate every card out while typing.
+                        removeDisplaced: Transition {
+                            NumberAnimation { properties: "x,y"; duration: 220; easing.type: Easing.OutCubic }
+                        }
 
                         ScrollBar.vertical: ScrollBar {
                             id: scrollBar
@@ -721,6 +841,16 @@ in
 
                             property bool isHoveredZoomed: false
 
+                            // Soft fade-out while this card is being deleted.
+                            // The Behaviors only animate on change, so delegates
+                            // created during search filtering (deletingPaths is
+                            // empty) start fully opaque - typing stays snappy.
+                            opacity: popupContentWallpaper.deletingPaths.indexOf(model.path) !== -1 ? 0 : 1
+                            scale: popupContentWallpaper.deletingPaths.indexOf(model.path) !== -1 ? 0.9 : 1.0
+                            transformOrigin: Item.Center
+                            Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                            Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+
                             Timer {
                                 id: hoverZoomTimer
                                 interval: 250
@@ -740,14 +870,14 @@ in
                                 color: "#${c.base02}"
                                 border.color: {
                                     var currentForSel = (popupContentWallpaper.selectedOutput !== "All Outputs" && popupContentWallpaper.outputWallpapers[popupContentWallpaper.selectedOutput]) ? popupContentWallpaper.outputWallpapers[popupContentWallpaper.selectedOutput] : popupContentWallpaper.currentWallpaperPath;
-                                    var isCur = modelData.path === currentForSel || (popupContentWallpaper.selectedOutput === "All Outputs" && modelData.isCurrent);
+                                    var isCur = model.path === currentForSel || (popupContentWallpaper.selectedOutput === "All Outputs" && model.isCurrent);
                                     if (isCur) return "#${c.base0B}";
                                     if (cardHover.hovered) return "#${c.base0D}";
                                     return "#33${c.base03}";
                                 }
                                 border.width: {
                                     var currentForSel = (popupContentWallpaper.selectedOutput !== "All Outputs" && popupContentWallpaper.outputWallpapers[popupContentWallpaper.selectedOutput]) ? popupContentWallpaper.outputWallpapers[popupContentWallpaper.selectedOutput] : popupContentWallpaper.currentWallpaperPath;
-                                    var isCur = modelData.path === currentForSel || (popupContentWallpaper.selectedOutput === "All Outputs" && modelData.isCurrent);
+                                    var isCur = model.path === currentForSel || (popupContentWallpaper.selectedOutput === "All Outputs" && model.isCurrent);
                                     return isCur || cardHover.hovered ? 2 : 1;
                                 }
                                 clip: true
@@ -774,7 +904,7 @@ in
 
                                 Image {
                                     anchors.fill: parent
-                                    source: "file://" + (modelData.thumb || modelData.path)
+                                    source: "file://" + (model.thumb || model.path)
                                     sourceSize.width: 320
                                     sourceSize.height: 180
                                     fillMode: Image.PreserveAspectCrop
@@ -794,7 +924,7 @@ in
                                         anchors.fill: parent
                                         anchors.leftMargin: 6
                                         anchors.rightMargin: 6
-                                        text: modelData.name
+                                        text: model.name
                                         color: "#${c.base05}"
                                         font.family: "${fontName}"
                                         font.pixelSize: 10
@@ -818,8 +948,8 @@ in
                                     color: "#${c.base0B}"
                                     visible: {
                                         var currentForSel = (popupContentWallpaper.selectedOutput !== "All Outputs" && popupContentWallpaper.outputWallpapers[popupContentWallpaper.selectedOutput]) ? popupContentWallpaper.outputWallpapers[popupContentWallpaper.selectedOutput] : popupContentWallpaper.currentWallpaperPath;
-                                        var isCur = modelData.path === currentForSel || (popupContentWallpaper.selectedOutput === "All Outputs" && modelData.isCurrent);
-                                        return isCur && !cardHover.hovered && popupContentWallpaper.deletePendingPath !== modelData.path;
+                                        var isCur = model.path === currentForSel || (popupContentWallpaper.selectedOutput === "All Outputs" && model.isCurrent);
+                                        return isCur && !cardHover.hovered && popupContentWallpaper.deletePendingPath !== model.path;
                                     }
 
                                     Text {
@@ -850,16 +980,16 @@ in
                                     z: 10
                                     // Solid opaque background so the button reads clearly over the thumbnail
                                     color: deleteButtonArea.containsMouse ? "#${c.base08}" : "#E6${c.base00}"
-                                    visible: cardHover.hovered || popupContentWallpaper.deletePendingPath === modelData.path
+                                    visible: cardHover.hovered || popupContentWallpaper.deletePendingPath === model.path
 
                                     Text {
                                         anchors.centerIn: parent
                                         // Check glyph confirms the armed state (pending deletion)
-                                        text: popupContentWallpaper.deletePendingPath === modelData.path ? "✓" : ""
-                                        color: popupContentWallpaper.deletePendingPath === modelData.path ? "#${c.base00}" : "#${c.base05}"
+                                        text: popupContentWallpaper.deletePendingPath === model.path ? "✓" : ""
+                                        color: popupContentWallpaper.deletePendingPath === model.path ? "#${c.base00}" : "#${c.base05}"
                                         font.family: "${fontName}"
-                                        font.pixelSize: popupContentWallpaper.deletePendingPath === modelData.path ? 12 : 13
-                                        font.bold: popupContentWallpaper.deletePendingPath === modelData.path
+                                        font.pixelSize: popupContentWallpaper.deletePendingPath === model.path ? 12 : 13
+                                        font.bold: popupContentWallpaper.deletePendingPath === model.path
                                     }
 
                                     MouseArea {
@@ -867,7 +997,7 @@ in
                                         anchors.fill: parent
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: popupContentWallpaper.requestDeleteWallpaper(modelData.path)
+                                        onClicked: popupContentWallpaper.requestDeleteWallpaper(model.path)
                                     }
                                 }
 
@@ -879,7 +1009,7 @@ in
                                     onClicked: {
                                         // Never change the wallpaper while a deletion
                                         // is pending confirmation (see onCardClicked)
-                                        popupContentWallpaper.onCardClicked(modelData.path);
+                                        popupContentWallpaper.onCardClicked(model.path);
                                     }
                                 }
                             }
@@ -889,7 +1019,7 @@ in
                     // Empty state indicator
                     Text {
                         anchors.centerIn: parent
-                        visible: popupContentWallpaper.filteredItems.length === 0 && !popupContentWallpaper.isScanning
+                        visible: galleryModel.count === 0 && !popupContentWallpaper.isScanning
                         text: "No wallpapers found"
                         color: "#${c.base04}"
                         font.family: "${fontName}"

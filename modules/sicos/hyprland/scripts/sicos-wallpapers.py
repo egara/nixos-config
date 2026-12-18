@@ -194,6 +194,10 @@ def cmd_delete(image_path):
     Symlinks are resolved first so the original file is removed together
     with the link; regular files are deleted directly. The cached thumbnail
     (if any) is always purged to avoid stale previews in the UI.
+
+    On success the removed paths are printed as JSON so the gallery UI can
+    drop exactly those entries in place (a symlink delete also removes its
+    resolved target) without rescanning the whole collection.
     """
     resolved_path = image_path
     try:
@@ -202,7 +206,7 @@ def cmd_delete(image_path):
         # Unresolvable path: fall back to removing the link/file itself
         resolved_path = image_path
 
-    deleted = False
+    deleted_paths = []
 
     # Remove the cached thumbnail for the requested path
     thumb_path = get_thumb_path(image_path)
@@ -216,7 +220,7 @@ def cmd_delete(image_path):
     if os.path.islink(image_path):
         try:
             os.remove(image_path)
-            deleted = True
+            deleted_paths.append(image_path)
         except Exception as e:
             sys.stderr.write(f"Could not remove symlink {image_path}: {e}\n")
 
@@ -228,14 +232,18 @@ def cmd_delete(image_path):
         try:
             if os.path.exists(resolved_path) and not os.path.islink(resolved_path):
                 os.remove(resolved_path)
-                deleted = True
+                deleted_paths.append(resolved_path)
         except Exception as e:
             sys.stderr.write(f"Could not remove resolved file {resolved_path}: {e}\n")
 
-    if not deleted and not os.path.islink(image_path):
+    if not deleted_paths and not os.path.islink(image_path):
         # Nothing was removed: the file may be missing or already gone
         sys.stderr.write(f"Wallpaper file not found: {image_path}\n")
         return False
+
+    # Report the removed paths so the UI can update the grid in place
+    if deleted_paths:
+        print(json.dumps({"deleted": deleted_paths}))
 
     return True
 
