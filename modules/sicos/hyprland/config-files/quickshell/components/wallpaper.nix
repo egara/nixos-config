@@ -295,10 +295,13 @@ in
                 }
             }
 
-            // Batch Thumbnail Generator Process
+            // Batch Thumbnail Generator Process. The flag must match the backend
+            // argument (--batch-thumbs): an unknown flag makes argparse exit(2)
+            // instantly, and onExited then re-triggered the list scan, feeding an
+            // endless rescan loop that rebuilt the whole grid every ~1.5s.
             Process {
                 id: batchThumbGenProc
-                command: ["python3", "${sicosWallpapersPy}", "--gen-thumbs"]
+                command: ["python3", "${sicosWallpapersPy}", "--batch-thumbs"]
                 running: false
                 onExited: {
                     // Refresh wallpaper list to pick up generated thumbnails
@@ -346,7 +349,26 @@ in
                                 }
 
                                 popupContentWallpaper.filterItems();
-                                batchThumbsTimer.restart();
+                                // Only schedule another thumbnail pass while some
+                                // wallpaper still lacks a cached thumbnail. Restarting
+                                // unconditionally made the rescan -> batch-thumbs ->
+                                // rescan cycle run forever; every pass rebuilds the
+                                // whole grid model (filterItems), destroying and
+                                // recreating all delegates, so a hovered card lost its
+                                // zoom and snapped back to normal size under a
+                                // stationary cursor. This guard stops the cycle once
+                                // the cache is warm, keeping the grid (and hover
+                                // state) stable.
+                                var needsThumbs = false;
+                                for (var ti = 0; ti < popupContentWallpaper.allItems.length; ti++) {
+                                    if (!popupContentWallpaper.allItems[ti].hasThumb) {
+                                        needsThumbs = true;
+                                        break;
+                                    }
+                                }
+                                if (needsThumbs) {
+                                    batchThumbsTimer.restart();
+                                }
                             } catch (e) {
                                 console.log("Error parsing wallpaper list JSON:", e);
                             }

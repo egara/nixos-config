@@ -232,7 +232,17 @@ def cmd_delete(image_path):
         try:
             if os.path.exists(resolved_path) and not os.path.islink(resolved_path):
                 os.remove(resolved_path)
-                deleted_paths.append(resolved_path)
+                # Report the path exactly as the gallery listed it
+                # (image_path), not the resolved target. The UI matches grid
+                # rows by model.path, which is the walked path handed to
+                # --delete. When a parent directory is a symlink (e.g.
+                # wallpaperdownloader/ -> Insync/Google Drive), realpath
+                # differs from the walked path; reporting the realpath left
+                # the card on screen after a successful delete, forcing a
+                # second attempt (which hit "file not found" and fell back
+                # to a full rescan) before the card disappeared.
+                if image_path not in deleted_paths:
+                    deleted_paths.append(image_path)
         except Exception as e:
             sys.stderr.write(f"Could not remove resolved file {resolved_path}: {e}\n")
 
