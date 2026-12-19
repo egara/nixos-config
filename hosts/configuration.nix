@@ -75,6 +75,12 @@
             command = "/run/current-system/sw/bin/openconnect"; # this would be NOPASSWD: ALL
             options = [ "NOPASSWD" ]; # don't need the ":" at the end
           }
+          {
+            # Needed by the SicVPN bar widget to kill the root-owned
+            # openconnect process when disconnecting
+            command = "/run/current-system/sw/bin/kill";
+            options = [ "NOPASSWD" ];
+          }
         ];
 
       }

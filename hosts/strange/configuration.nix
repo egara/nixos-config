@@ -189,6 +189,10 @@
   programs.sicos.hyprland.bar = {
     widgets.aiStack.module = ../../home-manager/desktop/hyprland/quickshell/widgets/ai-stack.nix;
     left = [ "system" "aiStack" "sysinfo" "workspaces" ];
+
+    # Third-party SicOS-Bar SicVPN widget (between tray and wallpaper)
+    widgets.sicVpn.module = ../../home-manager/desktop/hyprland/quickshell/widgets/sic-vpn-stack.nix;
+    right = [ "tray" "sicVpn" "wallpaper" "battery" "misc" "controlcenter" ];
   };
 
 }
