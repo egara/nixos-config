@@ -113,7 +113,21 @@
     # and Tomcat fails to start.
     jdk8
     python3
-    pkgs-stable.remmina
+    # TEMP (2026-12-21): freerdp 3.34.0 (bumped in nixos-26.11) breaks Remmina:
+    # the RDP connection closes abruptly right after entering the password
+    # (reported upstream). Pin freerdp back to 3.33.1 until the fix reaches
+    # nixpkgs-stable, then restore plain "pkgs-stable.remmina".
+    (pkgs-stable.remmina.override {
+      freerdp = pkgs-stable.freerdp.overrideAttrs (old: {
+        version = "3.33.1";
+        src = pkgs-stable.fetchFromGitHub {
+          owner = "FreeRDP";
+          repo = "FreeRDP";
+          tag = "3.33.1";
+          hash = "sha256-MjfkJKZhVq2Kp4JvUy04CtwXZFslO6RMmOgBTIf4duk=";
+        };
+      });
+    })
   ];
 
   # Mounting openjdk8 via bind mount so Eclipse properly recognizes it as a static path without symlink issues
