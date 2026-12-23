@@ -7,7 +7,7 @@ profile office-taskmaster {
 
 # Auto-generated default profile for nixos
 profile undocked-taskmaster {
-  output "Chimei Innolux Corporation 0x1675 0x0000FFA1" enable mode 1920x1200@60 position 0,0 scale 1.066667
+  output "Chimei Innolux Corporation 0x1675 0x0000FFA1" enable mode 1920x1200@60 position 0,0 scale 1
 }
 
 profile meeting-room-taskmaster {
